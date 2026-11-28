@@ -243,6 +243,32 @@ export function ActionPanel({ game }: { game: Game; v: number }) {
     );
   }
 
+  if (pend.kind === "chara") {
+    return (
+      <div className={box} style={style}>
+        <div className="flex items-center gap-3">
+          <img src={pend.image} alt={pend.name} className="h-20 w-20 shrink-0 rounded-xl border-2 border-amber-300 bg-white object-contain p-1" />
+          <div className="min-w-0">
+            <div className="text-sm font-black text-slate-800">{pend.name}</div>
+            <div className="mt-0.5 whitespace-pre-line text-xs leading-4 text-slate-600">{pend.text}</div>
+          </div>
+        </div>
+        <div className="mt-2 space-y-1">
+          {pend.options.map((o) => (
+            <button
+              key={o.id}
+              onClick={() => game.answer(o.id)}
+              className="w-full rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-left hover:bg-amber-100"
+            >
+              <div className="text-sm font-bold">{o.label}</div>
+              {o.sub && <div className="text-[11px] text-slate-500">{o.sub}</div>}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={box} style={style}>
       <div className="text-sm font-bold">売場を利用中</div>

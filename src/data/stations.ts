@@ -2,7 +2,7 @@ import { RAW_LINES, RAW_LINKS } from "./lines";
 import { CARD_IDS, type ItemId } from "../game/items";
 
 export type Pref = "G" | "N" | "K" | "S" | "T" | "C" | "I";
-export type StationType = "labor" | "item" | "tourism" | "unmanned" | "event";
+export type StationType = "labor" | "item" | "tourism" | "unmanned" | "event" | "eventmasu";
 export type Zone = "core" | "suburb" | "remote";
 
 // 偏西風で雲が流れる順序 (西から東)
@@ -43,6 +43,7 @@ export interface LineDef {
   underground: boolean;
   exposed: boolean;
   transfer: boolean;
+  paid: boolean; // 有料路線(新幹線など)。通常移動では乗れず、専用カードでのみ移動できる
   loop: boolean;
   nos?: Record<string, string>;
   stations: number[];
@@ -340,7 +341,7 @@ function buildLine(
   if (loop && stations.length > 2) {
     segs.push({ a: stations[stations.length - 1], b: stations[0], via: [] });
   }
-  LN.push({ id: lineId, key, name, color, text, code, underground: ug, exposed, transfer, loop, nos, stations });
+  LN.push({ id: lineId, key, name, color, text, code, underground: ug, exposed, transfer, paid: name.includes("新幹線"), loop, nos, stations });
   for (const sg of segs) addEdge(lineId, sg.a, sg.b, sg.via);
   for (const s of stations) {
     if (!ST[s].lines.includes(lineId)) ST[s].lines.push(lineId);
@@ -371,9 +372,10 @@ for (const s of ST) {
   else if (UNMANNED.has(s.name) && !hub && s.zone !== "core") type = "unmanned";
   else {
     const r = rng();
-    if (s.zone === "core") type = r < 0.5 ? "labor" : r < 0.75 ? "item" : "event";
-    else if (s.zone === "suburb") type = r < 0.4 ? "labor" : r < 0.6 ? "item" : "event";
-    else type = r < 0.25 ? "labor" : r < 0.35 ? "item" : "event";
+    // アイテムマスは減らし、イベントマスを新設する
+    if (s.zone === "core") type = r < 0.48 ? "labor" : r < 0.58 ? "item" : r < 0.68 ? "eventmasu" : "event";
+    else if (s.zone === "suburb") type = r < 0.45 ? "labor" : r < 0.55 ? "item" : r < 0.63 ? "eventmasu" : "event";
+    else type = r < 0.3 ? "labor" : r < 0.35 ? "item" : r < 0.43 ? "eventmasu" : "event";
   }
   s.type = type;
   if (type === "item") {
@@ -392,6 +394,7 @@ export const TYPE_INFO: Record<StationType, { name: string; color: string; desc:
   tourism: { name: "観光駅", color: "#ec4899", desc: "固有の効果や限定品がある" },
   unmanned: { name: "無人駅", color: "#6b7280", desc: "移動力が低下する" },
   event: { name: "イベント駅", color: "#0d9488", desc: "出来事が起こる" },
+  eventmasu: { name: "イベントマス", color: "#ff6d00", desc: "出来事が起こる。0.5%で田中現三郎に会える" },
 };
 
 // 地域の中心 (天候ラベル用)

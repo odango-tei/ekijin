@@ -10,6 +10,7 @@ import {
   type Pref,
 } from "../data/stations";
 import { CARD_IDS, FIGURE_IDS, ITEMS, MAX_ITEMS, type ItemId } from "./items";
+import { TANAKA_IMAGE } from "../data/tanaka";
 
 export type Weather = 0 | 1 | 2 | 3;
 export const WEATHER_NAMES = ["晴れ", "曇り", "雨", "大雨"];
@@ -54,7 +55,8 @@ export type Prompt =
   | { kind: "action"; pid: number }
   | { kind: "station"; pid: number; title: string; options: PromptOption[]; cancellable: boolean }
   | { kind: "player"; pid: number; title: string; options: PromptOption[]; cancellable: boolean }
-  | { kind: "shop"; pid: number; title: string; stock: ItemId[] };
+  | { kind: "shop"; pid: number; title: string; stock: ItemId[] }
+  | { kind: "chara"; pid: number; name: string; image: string; text: string; options: PromptOption[] };
 
 export type Act = { type: "roll" } | { type: "item"; id: ItemId };
 
@@ -131,7 +133,10 @@ export class Game {
       cpu: cfg.mode === "solo" && i !== 0,
       pos: starts[i],
       prev: -1,
-      arrLine: ST[starts[i]].lines.find((l) => !LN[l].transfer) ?? ST[starts[i]].lines[0],
+      arrLine:
+        ST[starts[i]].lines.find((l) => !LN[l].transfer && !LN[l].paid) ??
+        ST[starts[i]].lines.find((l) => !LN[l].transfer) ??
+        ST[starts[i]].lines[0],
       money: 50000,
       stamina: 100,
       items: [],
@@ -266,6 +271,8 @@ export class Game {
     const map = new Map<number, NextOpt>();
     for (const e of ADJ[pos]) {
       if (this.blocked(e.line, pos, e.to)) continue;
+      // 新幹線などの有料路線は通常移動では乗れない(新幹線乗車券カードでのみ移動可)
+      if (!LN[e.line].transfer && LN[e.line].paid) continue;
       const ex = map.get(e.to);
       if (ex) {
         ex.lines.push(e.line);
@@ -294,7 +301,8 @@ export class Game {
   }
 
   defaultLine(id: number): number {
-    return ST[id].lines.find((l) => !LN[l].transfer) ?? ST[id].lines[0];
+    const ls = ST[id].lines;
+    return ls.find((l) => !LN[l].transfer && !LN[l].paid) ?? ls.find((l) => !LN[l].transfer) ?? ls[0];
   }
 
   // ---------- 進行 ----------
@@ -373,7 +381,7 @@ export class Game {
       if (nw[i] !== 3 || Math.random() > 0.45) return;
       const cands: { line: number; w: number }[] = [];
       for (const l of LN) {
-        if (l.underground || l.transfer) continue;
+        if (l.underground || l.transfer || l.paid) continue; // 新幹線は運休しない
         if (this.s.suspensions.some((x) => x.line === l.id && x.pref === pf.id)) continue;
         if (!l.stations.some((sid) => ST[sid].pref === pf.id)) continue;
         cands.push({ line: l.id, w: l.exposed ? 4 : 1 });
@@ -475,7 +483,13 @@ export class Game {
     while (left > 0) {
       const opts = this.nextOptions(p.pos, p.prev);
       if (opts.length === 0) {
-        await this.say("運転見合わせのため、これ以上進めない。", 1400);
+        const any = ADJ[p.pos].some(
+          (e) => !this.blocked(e.line, p.pos, e.to) && (LN[e.line].transfer || !LN[e.line].paid),
+        );
+        await this.say(
+          any ? "新幹線などの有料路線は新幹線乗車券がないと乗れない。" : "運転見合わせのため、これ以上進めない。",
+          1600,
+        );
         break;
       }
       let chosen: NextOpt;
@@ -497,7 +511,7 @@ export class Game {
       }
       p.prev = p.pos;
       p.pos = chosen.to;
-      p.arrLine = chosen.lines.includes(p.arrLine) && !LN[p.arrLine].transfer ? p.arrLine : chosen.line;
+      p.arrLine = chosen.lines.includes(p.arrLine) && !LN[p.arrLine].transfer && !LN[p.arrLine].paid ? p.arrLine : chosen.line;
       this.paint(p, p.pos);
       left--;
       s.moveLeft = left;
@@ -604,6 +618,9 @@ export class Game {
       case "event":
         await this.eventAt(p);
         break;
+      case "eventmasu":
+        await this.eventMasuAt(p);
+        break;
     }
   }
 
@@ -683,6 +700,43 @@ export class Game {
       const id = pick(CARD_IDS.filter((c) => c !== "airport" && c !== "rukei"));
       if (this.giveItem(p, id)) await this.say(`${nm}は${ITEMS[id].name}を拾った。`);
       else await this.say(`${nm}はカードを拾ったが、所持品がいっぱいだった。`);
+    }
+  }
+
+  async eventMasuAt(p: Player) {
+    // イベントマス: 0.5%の確率でイベントキャラ「田中現三郎」(白色の猫)に会える
+    if (Math.random() < 0.005) {
+      await this.tanakaEvent(p);
+      return;
+    }
+    await this.eventAt(p);
+  }
+
+  async tanakaEvent(p: Player) {
+    const nm = p.name;
+    await this.say("イベントマスに……白い猫が座っていた！", 1600);
+    const choice = p.cpu
+      ? pick([1, 2])
+      : await this.ask<number>({
+          kind: "chara",
+          pid: p.id,
+          name: "田中現三郎",
+          image: TANAKA_IMAGE,
+          text: `「にゃーん！${nm}、よう来たのう。わしは田中現三郎じゃ。ほしいもんを一つ選ぶがええぞ」`,
+          options: [
+            { id: 1, label: "最強アイテムがほしい", sub: "ランダム100駅ゲットカード(使用するとランダムな100駅を獲得)" },
+            { id: 2, label: "現金がほしい", sub: "1,000,000円 をもらう" },
+          ],
+        });
+    if (choice === 1) {
+      if (this.giveItem(p, "rand100")) {
+        await this.say(`田中現三郎「ほれ、これが最強のカードじゃ！」${nm}はランダム100駅ゲットカードを手に入れた！`, 2400);
+      } else {
+        await this.say(`田中現三郎「ほれカードじゃ」……しかし${nm}は所持品がいっぱいで受け取れなかった。`, 2200);
+      }
+    } else {
+      p.money += 1000000;
+      await this.say(`田中現三郎「現金か、現実主義じゃのう！」${nm}は${yen(1000000)}を受け取った！`, 2400);
     }
   }
 
@@ -788,6 +842,18 @@ export class Game {
         return "used";
       case "figure":
         return "none";
+      case "gain": {
+        this.consume(p, id);
+        const ids = ST.map((x) => x.id);
+        for (let i = ids.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+        }
+        const n = Math.min(100, ids.length);
+        for (let i = 0; i < n; i++) this.paint(p, ids[i]);
+        await this.say(`${nm}は${def.name}を使用した！なんとランダムな${n}駅を獲得した！`, 2400);
+        return "used";
+      }
       case "warp": {
         const targets = this.warpTargets(p, id);
         if (!targets.length) {
@@ -896,6 +962,7 @@ export class Game {
     const has = (id: ItemId) => p.items.includes(id);
     const others = this.others(p);
     const mine = this.count(p.id);
+    if (has("rand100")) return { type: "item", id: "rand100" };
     if (has("raiokoshi") && p.stamina < 60) return { type: "item", id: "raiokoshi" };
     if (has("okane") && Math.random() < 0.6 && this.cpuTarget(p, "okane") !== null) return { type: "item", id: "okane" };
     if (has("zouzei") && Math.random() < 0.5) {
