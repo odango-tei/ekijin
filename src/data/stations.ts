@@ -169,6 +169,33 @@ export const TOURISM: Record<string, { desc: string; stamina: number; money: num
   勝浦: { desc: "朝市を見て回る", stamina: 8, money: -1000 },
 };
 
+// 実際に無人の駅のみを無人駅にする(有人駅を無人駅にしない)。出典: Wikipedia/鉄道情報サイトの無人駅一覧
+// 乗換駅(複数路線)・都心駅は対象外
+const UNMANNED = new Set([
+  // 内房線
+  "竹岡", "安房勝山", "那古船形", "九重", "千歳", "和田浦", "太海",
+  // 外房線
+  "東浪見", "三門", "浪花", "鵜原", "行川アイランド", "安房天津",
+  // 両毛線
+  "思川", "大平下", "岩舟", "富田", "あしかがフラワーパーク", "山前", "小俣",
+  // 青梅線
+  "二俣尾", "軍畑", "沢井", "川井", "古里", "鳩ノ巣", "白丸",
+  // 八高線
+  "東福生", "毛呂", "北藤岡", "群馬藤岡",
+  // 五日市線
+  "熊川", "武蔵引田", "武蔵増戸",
+  // 相模線・茅ヶ崎線
+  "門沢橋", "社家", "入谷（神奈川）", "相武台下", "下溝", "番田", "上溝", "宮山", "倉見",
+  // 東武伊勢崎線
+  "鷲宮", "花崎", "南羽生",
+  // 横須賀線
+  "衣笠",
+  // 小田急線(終端部)
+  "渋沢", "開成", "栢山", "富水", "螢田", "足柄",
+  // 久留里線
+  "祇園", "横田", "東清川", "馬来田", "下郡", "小櫃", "上総久保", "上総中野", "上総松丘", "上総亀山",
+]);
+
 const AIRPORTS = new Set([
   "羽田空港第3ターミナル",
   "羽田空港第1・第2ターミナル",
@@ -337,14 +364,16 @@ for (const s of ST) {
   s.underground = realLines.length > 0 && realLines.every((l) => LN[l].underground);
   const rng = mulberry32(hashStr(s.name));
   let type: StationType;
+  const hub = realLines.length >= 2;
   if (TOURISM[s.name]) type = "tourism";
   else if (FIXED[s.name]) type = FIXED[s.name];
+  // 無人駅は「実際に無人の駅」だけ。有人駅を無人駅にしない
+  else if (UNMANNED.has(s.name) && !hub && s.zone !== "core") type = "unmanned";
   else {
     const r = rng();
-    const hub = realLines.length >= 3;
     if (s.zone === "core") type = r < 0.5 ? "labor" : r < 0.75 ? "item" : "event";
-    else if (s.zone === "suburb") type = r < 0.4 ? "labor" : r < 0.6 ? "item" : r < 0.8 ? "event" : hub ? "labor" : "unmanned";
-    else type = r < 0.25 ? "labor" : r < 0.35 ? "item" : r < 0.55 ? "event" : "unmanned";
+    else if (s.zone === "suburb") type = r < 0.4 ? "labor" : r < 0.6 ? "item" : "event";
+    else type = r < 0.25 ? "labor" : r < 0.35 ? "item" : "event";
   }
   s.type = type;
   if (type === "item") {
