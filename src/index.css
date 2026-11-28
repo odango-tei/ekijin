@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", "Noto Sans JP", Meiryo, sans-serif;
+  background: #172030;
+  color: #1f2937;
+  overscroll-behavior: none;
+}
+
+@keyframes stamp {
+  0% {
+    transform: translate(-50%, -50%) scale(2.8) rotate(-12deg);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(-50%, -50%) scale(0.94) rotate(-2deg);
+    opacity: 1;
+  }
+  26% {
+    transform: translate(-50%, -50%) scale(1.03) rotate(-2deg);
+  }
+  34% {
+    transform: translate(-50%, -50%) scale(1) rotate(-2deg);
+  }
+  84% {
+    transform: translate(-50%, -50%) scale(1) rotate(-2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(0.97) rotate(-2deg);
+    opacity: 0;
+  }
+}
+
+.stamp {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+  animation: stamp var(--dur, 1.5s) cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.4));
+  z-index: 30;
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+.pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse-ring 1.2s ease-out infinite;
+}
+
+@keyframes pop-in {
+  0% {
+    transform: translateY(-8px) scale(0.96);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.pop-in {
+  animation: pop-in 0.2s ease-out both;
+}
+
+@keyframes dice-shake {
+  0% {
+    transform: rotate(0deg) translateY(0);
+  }
+  25% {
+    transform: rotate(-12deg) translateY(-4px);
+  }
+  50% {
+    transform: rotate(10deg) translateY(2px);
+  }
+  75% {
+    transform: rotate(-8deg) translateY(-3px);
+  }
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+}
+
+.dice-rolling {
+  animation: dice-shake 0.2s linear infinite;
+}
+
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 3px;
+}

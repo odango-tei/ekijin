@@ -1,0 +1,139 @@
+import { useState } from "react";
+import type { GameConfig } from "../game/engine";
+import { PLAYER_STYLES } from "../game/engine";
+import { ST, LN } from "../data/stations";
+
+function Choice<T extends string | number>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: { v: T; label: string }[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map((o) => (
+        <button
+          key={String(o.v)}
+          onClick={() => onChange(o.v)}
+          className={`rounded-lg border-2 px-3 py-2 text-sm font-bold transition ${
+            value === o.v ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-sky-400"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void }) {
+  const [mode, setMode] = useState<"solo" | "hotseat">("solo");
+  const [rounds, setRounds] = useState(15);
+  const [minutes, setMinutes] = useState(0);
+  const [speed, setSpeed] = useState(1);
+
+  return (
+    <div className="min-h-full overflow-y-auto bg-gradient-to-br from-slate-900 via-slate-800 to-sky-900 px-4 py-8 text-white">
+      <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1.1fr_1fr]">
+        <div>
+          <div className="mb-3 flex gap-1.5">
+            {PLAYER_STYLES.map((p) => (
+              <span key={p.colorName} className="h-2 w-12 rounded-full" style={{ background: p.color }} />
+            ))}
+          </div>
+          <h1 className="text-4xl font-black leading-tight tracking-wide sm:text-5xl">関東鉄道すごろく</h1>
+          <p className="mt-1 text-xl font-bold text-sky-200">陣取り駅ものがたり</p>
+          <p className="mt-4 text-sm leading-7 text-slate-200">
+            関東の鉄道路線網を舞台にした、4人対戦の陣取りすごろく。サイコロで駅を進み、通過した駅と停止した駅を自分の色に塗っていく。
+            規定ラウンドまたは制限時間の終了時に、最も多くの駅を塗っていた人が勝利する。
+          </p>
+          <div className="mt-5 rounded-2xl bg-white/10 p-4 text-sm leading-7 text-slate-100">
+            <div className="mb-1 font-bold text-sky-200">遊び方</div>
+            <ul className="list-disc space-y-0.5 pl-5">
+              <li>通過した駅も停止した駅も、すべて自分の色になる。他人の駅も上書きできる。</li>
+              <li>分岐のある駅では、進む方向を自分で選べる。</li>
+              <li>労働駅で稼ぎ、アイテム駅でカードを買い、観光駅で体力を回復する。</li>
+              <li>無人駅では次の移動力が半分になる。体力が尽きると1回休む。</li>
+              <li>天候は偏西風で西から東へ流れる。大雨の地域では地上路線が運転見合わせになることがある。地下鉄は影響を受けない。</li>
+            </ul>
+          </div>
+          <div className="mt-3 text-xs text-slate-300">
+            収録: {ST.length}駅 / {LN.filter((l) => !l.transfer).length}路線(東京メトロ・都営・JR・私鉄各線)
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white p-5 text-slate-800 shadow-2xl">
+          <div className="space-y-5">
+            <div>
+              <div className="mb-2 text-sm font-bold">対戦方法</div>
+              <Choice
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { v: "solo", label: "人間1人 と CPU3人" },
+                  { v: "hotseat", label: "4人交代制" },
+                ]}
+              />
+            </div>
+            <div>
+              <div className="mb-2 text-sm font-bold">規定ラウンド数</div>
+              <Choice
+                value={rounds}
+                onChange={setRounds}
+                options={[
+                  { v: 8, label: "8" },
+                  { v: 15, label: "15" },
+                  { v: 25, label: "25" },
+                  { v: 40, label: "40" },
+                ]}
+              />
+              <div className="mt-1 text-xs text-slate-500">全員が1回ずつ行動すると1ラウンドが進む。</div>
+            </div>
+            <div>
+              <div className="mb-2 text-sm font-bold">制限時間</div>
+              <Choice
+                value={minutes}
+                onChange={setMinutes}
+                options={[
+                  { v: 0, label: "なし" },
+                  { v: 5, label: "5分" },
+                  { v: 10, label: "10分" },
+                  { v: 20, label: "20分" },
+                ]}
+              />
+            </div>
+            <div>
+              <div className="mb-2 text-sm font-bold">進行速度</div>
+              <Choice
+                value={speed}
+                onChange={setSpeed}
+                options={[
+                  { v: 1, label: "標準" },
+                  { v: 2, label: "速い" },
+                  { v: 4, label: "最速" },
+                ]}
+              />
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              {PLAYER_STYLES.map((p, i) => (
+                <span key={p.colorName} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 font-bold">
+                  <span className="inline-block h-3 w-3 rounded-full" style={{ background: p.color }} />
+                  {mode === "solo" ? (i === 0 ? "あなた" : `CPU${i}`) : `P${i + 1}`}
+                </span>
+              ))}
+            </div>
+            <button
+              onClick={() => onStart({ mode, rounds, minutes, speed })}
+              className="w-full rounded-xl bg-sky-600 py-3.5 text-lg font-black text-white shadow-lg transition hover:bg-sky-500 active:scale-[0.99]"
+            >
+              ゲームを始める
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

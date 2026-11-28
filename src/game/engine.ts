@@ -1,0 +1,945 @@
+import {
+  ADJ,
+  LN,
+  PREFS,
+  PREF_INDEX,
+  ST,
+  STATION_BY_NAME,
+  TOURISM,
+  kmBetween,
+  type Pref,
+} from "../data/stations";
+import { CARD_IDS, FIGURE_IDS, ITEMS, MAX_ITEMS, type ItemId } from "./items";
+
+export type Weather = 0 | 1 | 2 | 3;
+export const WEATHER_NAMES = ["晴れ", "曇り", "雨", "大雨"];
+
+export const PLAYER_STYLES = [
+  { colorName: "赤", color: "#e53935", text: "#ffffff" },
+  { colorName: "青", color: "#1e88e5", text: "#ffffff" },
+  { colorName: "緑", color: "#2e9e4a", text: "#ffffff" },
+  { colorName: "黄", color: "#f9c80e", text: "#222222" },
+];
+
+export interface Player {
+  id: number;
+  name: string;
+  colorName: string;
+  color: string;
+  text: string;
+  cpu: boolean;
+  pos: number;
+  prev: number;
+  arrLine: number;
+  money: number;
+  stamina: number;
+  items: ItemId[];
+  slow: boolean;
+  skip: boolean;
+}
+
+export interface Suspension {
+  line: number;
+  pref: Pref;
+  left: number;
+}
+
+export interface PromptOption {
+  id: number;
+  label: string;
+  sub?: string;
+}
+
+export type Prompt =
+  | { kind: "action"; pid: number }
+  | { kind: "station"; pid: number; title: string; options: PromptOption[]; cancellable: boolean }
+  | { kind: "player"; pid: number; title: string; options: PromptOption[]; cancellable: boolean }
+  | { kind: "shop"; pid: number; title: string; stock: ItemId[] };
+
+export type Act = { type: "roll" } | { type: "item"; id: ItemId };
+
+export interface GameConfig {
+  mode: "solo" | "hotseat";
+  rounds: number;
+  minutes: number;
+  speed: number;
+}
+
+export interface GameState {
+  v: number;
+  phase: "playing" | "ended";
+  round: number;
+  maxRounds: number;
+  current: number;
+  owner: number[];
+  players: Player[];
+  weather: Weather[];
+  suspensions: Suspension[];
+  log: string[];
+  pending: Prompt | null;
+  sign: { key: number; station: number; line: number; pid: number } | null;
+  dice: { values: number[]; rolling: boolean } | null;
+  msg: string | null;
+  moveLeft: number | null;
+  focus: { id: number; n: number } | null;
+  boost: number;
+  timeLeft: number | null;
+  elapsed: number;
+  timeUp: boolean;
+  speed: number;
+  windCount: number;
+}
+
+class Dead extends Error {}
+
+interface NextOpt {
+  to: number;
+  line: number;
+  lines: number[];
+  km: number;
+}
+
+export const yen = (n: number) => `${Math.round(n).toLocaleString("ja-JP")}円`;
+const rint = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1));
+const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+
+export function lineNamesOf(lines: number[]): string {
+  const real = lines.filter((l) => !LN[l].transfer);
+  if (real.length === 0) return "乗換連絡";
+  return real.map((l) => LN[l].name).join("・");
+}
+
+export class Game {
+  s: GameState;
+  cfg: GameConfig;
+  onChange: (() => void) | null = null;
+  private dead = false;
+  private resolver: ((v: unknown) => void) | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private focusN = 0;
+  private signN = 0;
+  private lastWind = Date.now();
+
+  constructor(cfg: GameConfig) {
+    this.cfg = cfg;
+    const starts = ["新宿", "上野", "横浜", "千葉"].map((n) => STATION_BY_NAME.get(n)!);
+    const players: Player[] = PLAYER_STYLES.map((st, i) => ({
+      id: i,
+      name: cfg.mode === "solo" ? (i === 0 ? "あなた" : `CPU${i}`) : `プレイヤー${i + 1}`,
+      colorName: st.colorName,
+      color: st.color,
+      text: st.text,
+      cpu: cfg.mode === "solo" && i !== 0,
+      pos: starts[i],
+      prev: -1,
+      arrLine: ST[starts[i]].lines.find((l) => !LN[l].transfer) ?? ST[starts[i]].lines[0],
+      money: 50000,
+      stamina: 100,
+      items: [],
+      slow: false,
+      skip: false,
+    }));
+    const owner = new Array(ST.length).fill(-1);
+    players.forEach((p) => (owner[p.pos] = p.id));
+    const weather: Weather[] = PREFS.map(() => {
+      const r = Math.random();
+      return (r < 0.4 ? 0 : r < 0.6 ? 1 : r < 0.85 ? 2 : 3) as Weather;
+    });
+    weather[0] = 2;
+    weather[1] = 1;
+    this.s = {
+      v: 0,
+      phase: "playing",
+      round: 1,
+      maxRounds: cfg.rounds,
+      current: 0,
+      owner,
+      players,
+      weather,
+      suspensions: [],
+      log: ["ゲーム開始。各自の出発駅が塗られた。"],
+      pending: null,
+      sign: null,
+      dice: null,
+      msg: null,
+      moveLeft: null,
+      focus: { id: starts[0], n: 0 },
+      boost: 0,
+      timeLeft: cfg.minutes > 0 ? cfg.minutes * 60 : null,
+      elapsed: 0,
+      timeUp: false,
+      speed: cfg.speed,
+      windCount: 0,
+    };
+  }
+
+  // ---------- 基本ユーティリティ ----------
+  emit() {
+    this.s.v++;
+    this.onChange?.();
+  }
+
+  log(m: string) {
+    this.s.log.unshift(m);
+    if (this.s.log.length > 80) this.s.log.pop();
+  }
+
+  sleep(ms: number): Promise<void> {
+    return new Promise((res, rej) => {
+      setTimeout(() => (this.dead ? rej(new Dead()) : res()), ms / this.s.speed);
+    });
+  }
+
+  async say(text: string, ms = 1400) {
+    this.s.msg = text;
+    this.log(text);
+    this.emit();
+    await this.sleep(ms);
+    this.s.msg = null;
+    this.emit();
+  }
+
+  ask<T>(p: Prompt): Promise<T> {
+    this.s.pending = p;
+    this.emit();
+    return new Promise<T>((res, rej) => {
+      this.resolver = (v) => {
+        if (this.dead) rej(new Dead());
+        else res(v as T);
+      };
+    });
+  }
+
+  answer(v: unknown) {
+    const r = this.resolver;
+    this.resolver = null;
+    this.s.pending = null;
+    this.emit();
+    r?.(v);
+  }
+
+  setSpeed(n: number) {
+    this.s.speed = n;
+    this.emit();
+  }
+
+  destroy() {
+    this.dead = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    const r = this.resolver;
+    this.resolver = null;
+    r?.(null);
+  }
+
+  focus(id: number) {
+    this.s.focus = { id, n: ++this.focusN };
+  }
+
+  count(pid: number): number {
+    let c = 0;
+    for (const o of this.s.owner) if (o === pid) c++;
+    return c;
+  }
+
+  others(p: Player): Player[] {
+    return this.s.players.filter((q) => q.id !== p.id);
+  }
+
+  paint(p: Player, id: number) {
+    this.s.owner[id] = p.id;
+  }
+
+  prefWeather(pref: Pref): Weather {
+    return this.s.weather[PREF_INDEX[pref]];
+  }
+
+  stationWeather(id: number): Weather {
+    return this.prefWeather(ST[id].pref);
+  }
+
+  blocked(line: number, a: number, b: number): boolean {
+    return this.s.suspensions.some(
+      (sp) => sp.line === line && (ST[a].pref === sp.pref || ST[b].pref === sp.pref),
+    );
+  }
+
+  nextOptions(pos: number, prev: number): NextOpt[] {
+    const map = new Map<number, NextOpt>();
+    for (const e of ADJ[pos]) {
+      if (this.blocked(e.line, pos, e.to)) continue;
+      const ex = map.get(e.to);
+      if (ex) {
+        ex.lines.push(e.line);
+        if (LN[ex.line].transfer && !LN[e.line].transfer) ex.line = e.line;
+      } else map.set(e.to, { to: e.to, line: e.line, lines: [e.line], km: e.km });
+    }
+    const all = [...map.values()];
+    const filtered = all.filter((o) => o.to !== prev);
+    return filtered.length ? filtered : all;
+  }
+
+  bfs(from: number): number[] {
+    const dist = new Array(ST.length).fill(-1);
+    dist[from] = 0;
+    const q = [from];
+    for (let i = 0; i < q.length; i++) {
+      const a = q[i];
+      for (const e of ADJ[a]) {
+        if (dist[e.to] < 0) {
+          dist[e.to] = dist[a] + 1;
+          q.push(e.to);
+        }
+      }
+    }
+    return dist;
+  }
+
+  defaultLine(id: number): number {
+    return ST[id].lines.find((l) => !LN[l].transfer) ?? ST[id].lines[0];
+  }
+
+  // ---------- 進行 ----------
+  async run() {
+    try {
+      this.timer = setInterval(() => {
+        if (this.s.phase !== "playing") return;
+        this.s.elapsed++;
+        if (this.s.timeLeft !== null) {
+          this.s.timeLeft = Math.max(0, this.s.timeLeft - 1);
+          if (this.s.timeLeft === 0 && !this.s.timeUp) {
+            this.s.timeUp = true;
+            this.log("制限時間が終了した。この手番の終了後に集計する。");
+          }
+        }
+        this.emit();
+      }, 1000);
+      await this.sleep(600);
+      for (;;) {
+        const p = this.s.players[this.s.current];
+        await this.turn(p);
+        if (this.s.timeUp) break;
+        this.s.current = (this.s.current + 1) % this.s.players.length;
+        if (this.s.current === 0) {
+          await this.endRound();
+          if (this.s.round > this.s.maxRounds) break;
+        }
+      }
+      this.finish();
+    } catch (e) {
+      if (!(e instanceof Dead)) throw e;
+    }
+  }
+
+  finish() {
+    this.s.phase = "ended";
+    this.s.msg = null;
+    this.s.sign = null;
+    this.s.dice = null;
+    this.s.moveLeft = null;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.log("ゲーム終了。");
+    this.emit();
+  }
+
+  async endRound() {
+    this.s.suspensions = this.s.suspensions
+      .map((x) => ({ ...x, left: x.left - 1 }))
+      .filter((x) => x.left > 0);
+    this.windStep();
+    this.s.round++;
+    this.emit();
+    if (this.s.round <= this.s.maxRounds) {
+      await this.say(`第${this.s.round}ラウンド開始。偏西風で雨雲が東へ移動した。`, 1200);
+    }
+  }
+
+  windStep() {
+    const w = this.s.weather;
+    const nw: Weather[] = new Array(w.length) as Weather[];
+    const r = Math.random();
+    nw[0] = (r < 0.4 ? 0 : r < 0.6 ? 1 : r < 0.85 ? 2 : 3) as Weather;
+    for (let i = 1; i < w.length; i++) {
+      let v: number = w[i - 1];
+      const q = Math.random();
+      if (q < 0.2) v = Math.max(0, v - 1);
+      else if (q > 0.9) v = Math.min(3, v + 1);
+      nw[i] = v as Weather;
+    }
+    this.s.weather = nw;
+    this.s.windCount++;
+    this.lastWind = Date.now();
+    this.log("偏西風の影響で、天候が西から東へ移動した。");
+    PREFS.forEach((pf, i) => {
+      if (nw[i] !== 3 || Math.random() > 0.45) return;
+      const cands: { line: number; w: number }[] = [];
+      for (const l of LN) {
+        if (l.underground || l.transfer) continue;
+        if (this.s.suspensions.some((x) => x.line === l.id && x.pref === pf.id)) continue;
+        if (!l.stations.some((sid) => ST[sid].pref === pf.id)) continue;
+        cands.push({ line: l.id, w: l.exposed ? 4 : 1 });
+      }
+      if (!cands.length) return;
+      let acc = Math.random() * cands.reduce((a, c) => a + c.w, 0);
+      let ch = cands[0];
+      for (const c of cands) {
+        acc -= c.w;
+        if (acc <= 0) {
+          ch = c;
+          break;
+        }
+      }
+      this.s.suspensions.push({ line: ch.line, pref: pf.id, left: 2 });
+      this.log(`${pf.name}の大雨のため、${LN[ch.line].name}が運転見合わせとなった。`);
+    });
+  }
+
+  async turn(p: Player) {
+    const s = this.s;
+    s.current = p.id;
+    s.boost = 0;
+    s.dice = null;
+    if (Date.now() - this.lastWind > 75000) {
+      this.windStep();
+    }
+    this.focus(p.pos);
+    this.emit();
+    await this.say(`${p.name}(${p.colorName})の手番`, 800);
+    if (p.skip) {
+      p.skip = false;
+      p.stamina = 40;
+      await this.say(`${p.name}は体力が尽きたため休養した。体力が40まで回復した。`, 1500);
+      return;
+    }
+    let guard = 0;
+    for (;;) {
+      guard++;
+      let act: Act;
+      if (p.cpu) {
+        await this.sleep(500);
+        act = guard > 10 ? { type: "roll" } : this.cpuAction(p);
+      } else {
+        act = (await this.ask<Act | null>({ kind: "action", pid: p.id })) ?? { type: "roll" };
+      }
+      if (act.type === "roll") break;
+      const res = await this.useItem(p, act.id);
+      if (res === "end") {
+        await this.afterTurn(p);
+        return;
+      }
+    }
+    await this.rollAndMove(p);
+    await this.afterTurn(p);
+  }
+
+  async rollAndMove(p: Player) {
+    const s = this.s;
+    const n = 1 + s.boost;
+    for (let k = 0; k < 8; k++) {
+      s.dice = { values: Array.from({ length: n }, () => rint(1, 6)), rolling: true };
+      this.emit();
+      await this.sleep(70);
+    }
+    const values = Array.from({ length: n }, () => rint(1, 6));
+    let total = values.reduce((a, b) => a + b, 0);
+    s.dice = { values, rolling: false };
+    this.emit();
+    await this.sleep(500);
+    const notes: string[] = [];
+    if (p.slow) {
+      total = Math.ceil(total / 2);
+      p.slow = false;
+      notes.push("移動力低下で半分");
+    }
+    const here = ST[p.pos];
+    if (this.stationWeather(p.pos) === 3 && !here.underground && total > 6) {
+      total = 6;
+      notes.push("大雨で移動制限(最大6)");
+    }
+    this.log(`${p.name}のサイコロ: ${values.join("+")} = ${values.reduce((a, b) => a + b, 0)}${notes.length ? "(" + notes.join("、") + ")" : ""}`);
+    s.msg = `${total}駅進む${notes.length ? "(" + notes.join("、") + ")" : ""}`;
+    this.emit();
+    await this.sleep(700);
+    s.msg = null;
+    await this.walk(p, total);
+    s.dice = null;
+    s.moveLeft = null;
+    this.emit();
+    await this.arrive(p);
+  }
+
+  async walk(p: Player, total: number) {
+    const s = this.s;
+    let left = total;
+    p.prev = -1;
+    s.moveLeft = left;
+    this.emit();
+    while (left > 0) {
+      const opts = this.nextOptions(p.pos, p.prev);
+      if (opts.length === 0) {
+        await this.say("運転見合わせのため、これ以上進めない。", 1400);
+        break;
+      }
+      let chosen: NextOpt;
+      if (opts.length === 1) chosen = opts[0];
+      else if (p.cpu) chosen = this.cpuPickNext(p, opts);
+      else {
+        const id = await this.ask<number | null>({
+          kind: "station",
+          pid: p.id,
+          title: `分岐です。進む駅を選んでください(残り${left}駅)`,
+          options: opts.map((o) => ({
+            id: o.to,
+            label: ST[o.to].name,
+            sub: `${lineNamesOf(o.lines)} ${o.km.toFixed(1)}km`,
+          })),
+          cancellable: false,
+        });
+        chosen = opts.find((o) => o.to === id) ?? opts[0];
+      }
+      p.prev = p.pos;
+      p.pos = chosen.to;
+      p.arrLine = chosen.lines.includes(p.arrLine) && !LN[p.arrLine].transfer ? p.arrLine : chosen.line;
+      this.paint(p, p.pos);
+      left--;
+      s.moveLeft = left;
+      this.focus(p.pos);
+      this.emit();
+      await this.sleep(320);
+    }
+  }
+
+  async showSign(p: Player, withEffect: boolean) {
+    const s = this.s;
+    s.sign = { key: ++this.signN, station: p.pos, line: p.arrLine, pid: p.id };
+    this.emit();
+    await this.sleep(s.speed >= 2 ? 900 : 1500);
+    s.sign = null;
+    this.emit();
+    if (withEffect) await this.stationEffect(p);
+  }
+
+  async arrive(p: Player) {
+    await this.showSign(p, true);
+  }
+
+  async afterTurn(p: Player) {
+    const s = this.s;
+    s.boost = 0;
+    s.dice = null;
+    s.moveLeft = null;
+    const w = this.stationWeather(p.pos);
+    if (!ST[p.pos].underground && w >= 2) {
+      const loss = w === 3 ? 5 : 2;
+      p.stamina = Math.max(0, p.stamina - loss);
+      this.log(`${p.name}は${WEATHER_NAMES[w]}の中で体力が${loss}減った。`);
+    }
+    if (p.stamina <= 0) {
+      p.skip = true;
+      this.log(`${p.name}の体力が尽きた。次の手番は休養となる。`);
+    }
+    this.emit();
+    await this.sleep(300);
+  }
+
+  // ---------- 駅の効果 ----------
+  changeStamina(p: Player, d: number) {
+    p.stamina = Math.max(0, Math.min(100, p.stamina + d));
+  }
+
+  giveItem(p: Player, id: ItemId): boolean {
+    if (p.items.length >= MAX_ITEMS) return false;
+    p.items.push(id);
+    return true;
+  }
+
+  figureCount(p: Player): number {
+    return p.items.filter((i) => ITEMS[i].kind === "figure").length;
+  }
+
+  async stationEffect(p: Player) {
+    const st = ST[p.pos];
+    const nm = p.name;
+    switch (st.type) {
+      case "labor": {
+        const tbl = {
+          core: { m: 20000, s: 15, label: "都心" },
+          suburb: { m: 14000, s: 8, label: "郊外" },
+          remote: { m: 30000, s: 20, label: "遠隔地" },
+        }[st.zone];
+        if (p.stamina < tbl.s) {
+          await this.say(`${nm}は体力が足りず、${st.name}で働けなかった。`);
+        } else {
+          p.money += tbl.m;
+          this.changeStamina(p, -tbl.s);
+          await this.say(`${nm}は${st.name}(${tbl.label})で働いた。給料${yen(tbl.m)}を得て、体力が${tbl.s}減った。`);
+        }
+        break;
+      }
+      case "item":
+        await this.shop(p, st.stock, `${st.name}駅のカード売場`);
+        break;
+      case "tourism": {
+        const t = TOURISM[st.name];
+        if (t) {
+          const pay = Math.min(p.money, -t.money);
+          if (t.money < 0) p.money -= pay;
+          this.changeStamina(p, t.stamina);
+          await this.say(
+            `${nm}は${st.name}で${t.desc}。体力+${t.stamina}${t.money < 0 ? `、${yen(pay)}を支払った` : ""}。`,
+          );
+        }
+        if (st.name === "浅草") {
+          if (p.items.length < MAX_ITEMS && !p.items.includes("raiokoshi")) {
+            this.giveItem(p, "raiokoshi");
+            await this.say(`${nm}は浅草の名物、雷おこしを1個もらった。`);
+          }
+          await this.shop(p, ["raiokoshi"], "浅草の限定品売場");
+        } else if (st.name === "秋葉原") {
+          await this.shop(p, FIGURE_IDS, "秋葉原のフィギュア売場");
+        }
+        break;
+      }
+      case "unmanned":
+        p.slow = true;
+        await this.say(`${nm}は無人駅${st.name}で足止めされた。次の移動力が半分になる。`);
+        break;
+      case "event":
+        await this.eventAt(p);
+        break;
+    }
+  }
+
+  async eventAt(p: Player) {
+    const st = ST[p.pos];
+    const nm = p.name;
+    if (st.name === "泉岳寺") {
+      this.changeStamina(p, 15);
+      const pay = Math.min(p.money, 2000);
+      p.money -= pay;
+      await this.say(`${nm}は泉岳寺の義士祭に参加した。体力+15、${yen(pay)}を寄付した。`);
+      return;
+    }
+    if (st.name === "中野") {
+      const n = this.figureCount(p);
+      if (n > 0) {
+        const gain = n * 30000;
+        p.items = p.items.filter((i) => ITEMS[i].kind !== "figure");
+        p.money += gain;
+        await this.say(`${nm}は中野でフィギュア${n}個を高額買取に出し、${yen(gain)}を得た。`, 2000);
+      } else {
+        const pay = Math.min(p.money, 2000);
+        p.money -= pay;
+        this.changeStamina(p, 5);
+        await this.say(`${nm}は中野を散策した。フィギュアがなく買取できなかった。${yen(pay)}を使い、体力+5。`);
+      }
+      return;
+    }
+    if (st.name === "池袋") {
+      const n = this.figureCount(p);
+      if (n >= 3) {
+        p.money += 100000;
+        await this.say(`${nm}は池袋のコレクター大会で優勝し、賞金${yen(100000)}を得た。`, 2000);
+      } else if (n > 0) {
+        p.money += n * 8000;
+        await this.say(`${nm}は池袋のコレクター大会に参加し、参加賞${yen(n * 8000)}を得た。`, 1800);
+      } else {
+        this.changeStamina(p, -3);
+        await this.say(`${nm}は池袋のコレクター大会に出展できず、体力が3減った。`);
+      }
+      return;
+    }
+    const r = Math.random() * 100;
+    if (r < 18) {
+      const m = Math.round(rint(5000, 15000) / 100) * 100;
+      p.money += m;
+      await this.say(`${nm}は臨時収入${yen(m)}を得た。`);
+    } else if (r < 32) {
+      const m = Math.min(p.money, Math.round(rint(3000, 8000) / 100) * 100);
+      p.money -= m;
+      await this.say(`${nm}は財布を落とし、${yen(m)}を失った。`);
+    } else if (r < 46) {
+      this.changeStamina(p, 8);
+      await this.say(`${nm}は駅弁を食べた。体力+8。`);
+    } else if (r < 56) {
+      this.changeStamina(p, -5);
+      await this.say(`${nm}は遅延に巻き込まれた。体力-5。`);
+    } else if (r < 66) {
+      p.money += 3000;
+      await this.say(`${nm}は落とし物を届け、謝礼${yen(3000)}を受け取った。`);
+    } else if (r < 72) {
+      if (Math.random() < 0.3) {
+        p.money += 30000;
+        await this.say(`${nm}の宝くじが当選した。${yen(30000)}を得た。`);
+      } else {
+        await this.say(`${nm}の宝くじははずれだった。`);
+      }
+    } else if (r < 80) {
+      p.slow = true;
+      await this.say(`${nm}は道に迷った。次の移動力が半分になる。`);
+    } else if (r < 90) {
+      const pay = Math.min(p.money, 2000);
+      p.money -= pay;
+      this.changeStamina(p, 15);
+      await this.say(`${nm}は足湯に入った。体力+15、${yen(pay)}を支払った。`);
+    } else {
+      const id = pick(CARD_IDS.filter((c) => c !== "airport" && c !== "rukei"));
+      if (this.giveItem(p, id)) await this.say(`${nm}は${ITEMS[id].name}を拾った。`);
+      else await this.say(`${nm}はカードを拾ったが、所持品がいっぱいだった。`);
+    }
+  }
+
+  // ---------- 買い物 ----------
+  async shop(p: Player, stock: ItemId[], title: string) {
+    if (p.cpu) {
+      let bought = 0;
+      while (bought < 2) {
+        const id = this.cpuBuy(p, stock);
+        if (!id) break;
+        p.money -= ITEMS[id].price;
+        p.items.push(id);
+        bought++;
+        await this.say(`${p.name}は${ITEMS[id].name}を購入した。`, 900);
+      }
+      return;
+    }
+    for (;;) {
+      const id = await this.ask<ItemId | null>({ kind: "shop", pid: p.id, title, stock });
+      if (!id) break;
+      const def = ITEMS[id];
+      if (p.money < def.price || p.items.length >= MAX_ITEMS) continue;
+      p.money -= def.price;
+      p.items.push(id);
+      this.log(`${p.name}は${def.name}を${yen(def.price)}で購入した。`);
+      this.emit();
+    }
+  }
+
+  cpuBuy(p: Player, stock: ItemId[]): ItemId | null {
+    if (p.items.length >= MAX_ITEMS) return null;
+    const prio: ItemId[] = ["raiokoshi", "shinkansen", "tokkyu", "zouzei", "okane", "rukei", "tsukin", "kaisoku", "social", "taxi", "airport", "fig1", "fig2", "fig3"];
+    for (const id of prio) {
+      if (!stock.includes(id)) continue;
+      const def = ITEMS[id];
+      if (def.kind === "figure" && (p.money < 40000 || Math.random() > 0.3 || this.figureCount(p) >= 3)) continue;
+      if (id === "raiokoshi" && p.stamina > 70) continue;
+      if (p.items.filter((i) => i === id).length >= 2) continue;
+      if (p.money - def.price < 12000) continue;
+      if (Math.random() < 0.7) return id;
+    }
+    return null;
+  }
+
+  // ---------- アイテム使用 ----------
+  warpTargets(p: Player, id: ItemId): number[] {
+    const res: number[] = [];
+    for (const st of ST) {
+      if (st.id === p.pos) continue;
+      const d = kmBetween(p.pos, st.id);
+      if (id === "tsukin" && st.type === "labor" && d <= 15) res.push(st.id);
+      else if (id === "taxi" && d <= 5) res.push(st.id);
+      else if (id === "airport" && st.airport) res.push(st.id);
+    }
+    return res.sort((a, b) => kmBetween(p.pos, a) - kmBetween(p.pos, b));
+  }
+
+  consume(p: Player, id: ItemId) {
+    const i = p.items.indexOf(id);
+    if (i >= 0) p.items.splice(i, 1);
+  }
+
+  async chooseStation(p: Player, title: string, ids: number[]): Promise<number | null> {
+    if (p.cpu) {
+      if (!ids.length) return null;
+      return pick(ids);
+    }
+    return this.ask<number | null>({
+      kind: "station",
+      pid: p.id,
+      title,
+      options: ids.map((i) => ({
+        id: i,
+        label: ST[i].name,
+        sub: `${kmBetween(p.pos, i).toFixed(1)}km ${ST[i].pref === "K" ? "東京都" : PREFS[PREF_INDEX[ST[i].pref]].name}`,
+      })),
+      cancellable: true,
+    });
+  }
+
+  async choosePlayer(p: Player, title: string): Promise<number | null> {
+    const others = this.others(p);
+    if (p.cpu) return null;
+    return this.ask<number | null>({
+      kind: "player",
+      pid: p.id,
+      title,
+      options: others.map((q) => ({ id: q.id, label: `${q.name}(${q.colorName})`, sub: `${this.count(q.id)}駅 / ${yen(q.money)}` })),
+      cancellable: true,
+    });
+  }
+
+  async useItem(p: Player, id: ItemId): Promise<"end" | "none" | "used"> {
+    const def = ITEMS[id];
+    const nm = p.name;
+    if (!p.items.includes(id)) return "none";
+    switch (def.kind) {
+      case "dice": {
+        if (this.s.boost >= (def.dice ?? 0)) {
+          await this.say("すでに同等以上のサイコロ増加カードを使用している。", 1200);
+          return "none";
+        }
+        this.consume(p, id);
+        this.s.boost = def.dice ?? 0;
+        await this.say(`${nm}は${def.name}を使用した。サイコロが${1 + this.s.boost}個になる。`);
+        return "used";
+      }
+      case "heal":
+        this.consume(p, id);
+        this.changeStamina(p, 10);
+        await this.say(`${nm}は${def.name}を食べた。体力+10。`);
+        return "used";
+      case "figure":
+        return "none";
+      case "warp": {
+        const targets = this.warpTargets(p, id);
+        if (!targets.length) {
+          await this.say("移動できる駅が範囲内にない。", 1200);
+          return "none";
+        }
+        const title =
+          id === "tsukin" ? "半径15km以内の労働駅から移動先を選択" : id === "taxi" ? "半径5km以内の駅から移動先を選択" : "移動先の空港駅を選択";
+        const dest = await this.chooseStation(p, title, targets);
+        if (dest === null) return "none";
+        this.consume(p, id);
+        await this.say(`${nm}は${def.name}を使用し、${ST[dest].name}へ移動した。`, 900);
+        p.prev = -1;
+        p.pos = dest;
+        p.arrLine = this.defaultLine(dest);
+        this.paint(p, dest);
+        this.focus(dest);
+        this.emit();
+        await this.sleep(500);
+        await this.arrive(p);
+        return "end";
+      }
+      case "attack":
+        return this.attackItem(p, id);
+    }
+  }
+
+  async attackItem(p: Player, id: ItemId): Promise<"none" | "used"> {
+    const def = ITEMS[id];
+    const nm = p.name;
+    if (id === "rukei" || id === "okane") {
+      let target: number | null;
+      if (p.cpu) target = this.cpuTarget(p, id);
+      else target = await this.choosePlayer(p, `${def.name}の対象を選択`);
+      if (target === null) return "none";
+      const t = this.s.players[target];
+      this.consume(p, id);
+      if (id === "okane") {
+        const amt = Math.min(t.money, Math.max(5000, Math.floor(t.money * 0.3)));
+        t.money -= amt;
+        p.money += amt;
+        await this.say(`${nm}はお金くれカードを使用し、${t.name}から${yen(amt)}を奪った。`);
+      } else {
+        let dest = rint(0, ST.length - 1);
+        if (dest === t.pos) dest = (dest + 1) % ST.length;
+        await this.say(`${nm}は流罪カードを使用した。${t.name}は${ST[dest].name}へ飛ばされた。`, 1000);
+        t.pos = dest;
+        t.prev = -1;
+        t.arrLine = this.defaultLine(dest);
+        this.paint(t, dest);
+        this.focus(dest);
+        this.emit();
+        await this.sleep(400);
+        await this.showSign(t, false);
+        this.focus(p.pos);
+      }
+      return "used";
+    }
+    if (id === "social") {
+      this.consume(p, id);
+      const dist = this.bfs(p.pos);
+      for (const q of this.others(p)) {
+        q.prev = -1;
+        for (let i = 0; i < 5; i++) {
+          const cands = ADJ[q.pos].map((e) => e.to).filter((t) => dist[t] > dist[q.pos]);
+          if (!cands.length) break;
+          q.pos = pick(cands);
+        }
+      }
+      await this.say(`${nm}はソーシャルディスタンスカードを使用した。他の全員が遠ざけられた。`);
+      return "used";
+    }
+    // zouzei
+    this.consume(p, id);
+    let total = 0;
+    const detail: string[] = [];
+    for (const q of this.others(p)) {
+      const tax = Math.min(q.money, this.count(q.id) * 300);
+      q.money -= tax;
+      total += tax;
+      detail.push(`${q.colorName}${yen(tax)}`);
+    }
+    p.money += total;
+    await this.say(`${nm}は増税カードを使用した。合計${yen(total)}を徴収した(${detail.join("、")})。`, 1800);
+    return "used";
+  }
+
+  // ---------- CPU思考 ----------
+  cpuTarget(p: Player, id: ItemId): number | null {
+    const others = this.others(p);
+    if (id === "okane") {
+      const rich = [...others].sort((a, b) => b.money - a.money)[0];
+      return rich.money > 15000 ? rich.id : null;
+    }
+    const lead = [...others].sort((a, b) => this.count(b.id) - this.count(a.id))[0];
+    return lead.id;
+  }
+
+  cpuAction(p: Player): Act {
+    const has = (id: ItemId) => p.items.includes(id);
+    const others = this.others(p);
+    const mine = this.count(p.id);
+    if (has("raiokoshi") && p.stamina < 60) return { type: "item", id: "raiokoshi" };
+    if (has("okane") && Math.random() < 0.6 && this.cpuTarget(p, "okane") !== null) return { type: "item", id: "okane" };
+    if (has("zouzei") && Math.random() < 0.5) {
+      const sum = others.reduce((a, q) => a + this.count(q.id), 0);
+      if (sum > mine * 1.2) return { type: "item", id: "zouzei" };
+    }
+    if (has("rukei") && Math.random() < 0.5) {
+      const lead = [...others].sort((a, b) => this.count(b.id) - this.count(a.id))[0];
+      if (this.count(lead.id) >= mine) return { type: "item", id: "rukei" };
+    }
+    if (has("social") && Math.random() < 0.25) return { type: "item", id: "social" };
+    if (has("tsukin") && p.money < 25000 && p.stamina > 45 && this.warpTargets(p, "tsukin").length) return { type: "item", id: "tsukin" };
+    if (has("taxi") && Math.random() < 0.15 && this.warpTargets(p, "taxi").length) return { type: "item", id: "taxi" };
+    if (has("airport") && Math.random() < 0.1 && this.warpTargets(p, "airport").length) return { type: "item", id: "airport" };
+    if (this.s.boost === 0) {
+      for (const id of ["shinkansen", "tokkyu", "kaisoku"] as ItemId[]) {
+        if (has(id) && Math.random() < 0.6) return { type: "item", id };
+      }
+    }
+    return { type: "roll" };
+  }
+
+  cpuPickNext(p: Player, opts: NextOpt[]): NextOpt {
+    let best = opts[0];
+    let bs = -1e9;
+    for (const o of opts) {
+      let sc = Math.random() * 1.5;
+      if (this.s.owner[o.to] !== p.id) sc += 3;
+      for (const e of ADJ[o.to]) if (e.to !== p.pos && this.s.owner[e.to] !== p.id) sc += 0.6;
+      const t = ST[o.to].type;
+      if (t === "labor" && p.money < 20000) sc += 0.5;
+      if (t === "unmanned") sc -= 0.5;
+      if (sc > bs) {
+        bs = sc;
+        best = o;
+      }
+    }
+    return best;
+  }
+}
