@@ -108,6 +108,7 @@ function PlayerCard({ game, p }: { game: Game; p: Player }) {
             <span className="ml-1 text-xs font-normal text-slate-500">{p.colorName}</span>
             {p.slow && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-700">移動力低下</span>}
             {p.skip && <span className="ml-1 rounded bg-rose-100 px-1 text-[10px] font-bold text-rose-700">休養</span>}
+            {p.boost > 0 && <span className="ml-1 rounded bg-lime-100 px-1 text-[10px] font-bold text-lime-700">エナジー+2 残り{p.boost}T</span>}
           </div>
           <div className="text-[11px] text-slate-500">現在地: {ST[p.pos].name}</div>
         </div>
@@ -198,7 +199,7 @@ export function ActionPanel({ game }: { game: Game; v: number }) {
             <div className="grid grid-cols-1 gap-1">
               {grouped.map(([id, n]) => {
                 const def = ITEMS[id];
-                const disabled = def.kind === "figure" || (def.kind === "heal" && cur.stamina >= 100);
+                const disabled = def.kind === "figure" || (def.kind === "heal" && cur.stamina >= 100) || (def.kind === "boost" && cur.boost > 0);
                 return (
                   <button
                     key={id}

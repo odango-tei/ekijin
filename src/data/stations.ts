@@ -385,12 +385,15 @@ for (const s of ST) {
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     s.stock = pool.slice(0, 4);
+    // おにぎり・パン・エナジードリンクなどもランダムで売る
+    const foods: ItemId[] = ["onigiri", "pan", "energy"];
+    for (const f of foods) if (rng() < 0.45) s.stock.push(f);
   }
 }
 
 export const TYPE_INFO: Record<StationType, { name: string; color: string; desc: string }> = {
   labor: { name: "労働駅", color: "#f59e0b", desc: "働いて給料を得る" },
-  item: { name: "アイテム駅", color: "#8b5cf6", desc: "カードを購入できる" },
+  item: { name: "アイテム駅", color: "#8b5cf6", desc: "カードや食べ物を購入できる" },
   tourism: { name: "観光駅", color: "#ec4899", desc: "固有の効果や限定品がある" },
   unmanned: { name: "無人駅", color: "#6b7280", desc: "移動力が低下する" },
   event: { name: "イベント駅", color: "#0d9488", desc: "出来事が起こる" },

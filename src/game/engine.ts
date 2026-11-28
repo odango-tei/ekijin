@@ -37,6 +37,7 @@ export interface Player {
   items: ItemId[];
   slow: boolean;
   skip: boolean;
+  boost: number; // エナジードリンク: 残りターン数(サイコロ+2)
 }
 
 export interface Suspension {
@@ -142,6 +143,7 @@ export class Game {
       items: [],
       slow: false,
       skip: false,
+      boost: 0,
     }));
     const owner = new Array(ST.length).fill(-1);
     players.forEach((p) => (owner[p.pos] = p.id));
@@ -457,6 +459,10 @@ export class Game {
       p.slow = false;
       notes.push("移動力低下で半分");
     }
+    if (p.boost > 0) {
+      total += 2;
+      notes.push("エナジードリンクで+2");
+    }
     const here = ST[p.pos];
     if (this.stationWeather(p.pos) === 3 && !here.underground && total > 6) {
       total = 6;
@@ -549,6 +555,7 @@ export class Game {
       p.skip = true;
       this.log(`${p.name}の体力が尽きた。次の手番は休養となる。`);
     }
+    if (p.boost > 0) p.boost--;
     this.emit();
     await this.sleep(300);
   }
@@ -768,12 +775,13 @@ export class Game {
 
   cpuBuy(p: Player, stock: ItemId[]): ItemId | null {
     if (p.items.length >= MAX_ITEMS) return null;
-    const prio: ItemId[] = ["raiokoshi", "shinkansen", "zouzei", "okane", "rukei", "tsukin", "social", "taxi", "airport", "fig1", "fig2", "fig3"];
+    const prio: ItemId[] = ["raiokoshi", "onigiri", "pan", "energy", "shinkansen", "zouzei", "okane", "rukei", "tsukin", "social", "taxi", "airport", "fig1", "fig2", "fig3"];
     for (const id of prio) {
       if (!stock.includes(id)) continue;
       const def = ITEMS[id];
       if (def.kind === "figure" && (p.money < 40000 || Math.random() > 0.3 || this.figureCount(p) >= 3)) continue;
-      if (id === "raiokoshi" && p.stamina > 70) continue;
+      if (def.kind === "heal" && p.stamina > 85) continue;
+      if (def.kind === "boost" && p.boost > 0) continue;
       if (p.items.filter((i) => i === id).length >= 2) continue;
       if (p.money - def.price < 12000) continue;
       if (Math.random() < 0.7) return id;
@@ -837,8 +845,13 @@ export class Game {
     switch (def.kind) {
       case "heal":
         this.consume(p, id);
-        this.changeStamina(p, 10);
-        await this.say(`${nm}は${def.name}を食べた。体力+10。`);
+        this.changeStamina(p, def.power ?? 10);
+        await this.say(`${nm}は${def.name}を食べた。体力+${def.power ?? 10}。`);
+        return "used";
+      case "boost":
+        this.consume(p, id);
+        p.boost = 3;
+        await this.say(`${nm}は${def.name}を飲んだ。3ターンの間サイコロ+2！`);
         return "used";
       case "figure":
         return "none";
@@ -963,6 +976,7 @@ export class Game {
     const others = this.others(p);
     const mine = this.count(p.id);
     if (has("rand100")) return { type: "item", id: "rand100" };
+    if (has("energy") && p.boost === 0) return { type: "item", id: "energy" };
     if (has("raiokoshi") && p.stamina < 60) return { type: "item", id: "raiokoshi" };
     if (has("okane") && Math.random() < 0.6 && this.cpuTarget(p, "okane") !== null) return { type: "item", id: "okane" };
     if (has("zouzei") && Math.random() < 0.5) {
