@@ -82,7 +82,6 @@ export interface GameState {
   msg: string | null;
   moveLeft: number | null;
   focus: { id: number; n: number } | null;
-  boost: number;
   timeLeft: number | null;
   elapsed: number;
   timeUp: boolean;
@@ -164,7 +163,6 @@ export class Game {
       msg: null,
       moveLeft: null,
       focus: { id: starts[0], n: 0 },
-      boost: 0,
       timeLeft: cfg.minutes > 0 ? cfg.minutes * 60 : null,
       elapsed: 0,
       timeUp: false,
@@ -398,7 +396,6 @@ export class Game {
   async turn(p: Player) {
     const s = this.s;
     s.current = p.id;
-    s.boost = 0;
     s.dice = null;
     if (Date.now() - this.lastWind > 75000) {
       this.windStep();
@@ -435,7 +432,7 @@ export class Game {
 
   async rollAndMove(p: Player) {
     const s = this.s;
-    const n = 1 + s.boost;
+    const n = 1;
     for (let k = 0; k < 8; k++) {
       s.dice = { values: Array.from({ length: n }, () => rint(1, 6)), rolling: true };
       this.emit();
@@ -526,7 +523,6 @@ export class Game {
 
   async afterTurn(p: Player) {
     const s = this.s;
-    s.boost = 0;
     s.dice = null;
     s.moveLeft = null;
     const w = this.stationWeather(p.pos);
@@ -718,7 +714,7 @@ export class Game {
 
   cpuBuy(p: Player, stock: ItemId[]): ItemId | null {
     if (p.items.length >= MAX_ITEMS) return null;
-    const prio: ItemId[] = ["raiokoshi", "shinkansen", "tokkyu", "zouzei", "okane", "rukei", "tsukin", "kaisoku", "social", "taxi", "airport", "fig1", "fig2", "fig3"];
+    const prio: ItemId[] = ["raiokoshi", "shinkansen", "zouzei", "okane", "rukei", "tsukin", "social", "taxi", "airport", "fig1", "fig2", "fig3"];
     for (const id of prio) {
       if (!stock.includes(id)) continue;
       const def = ITEMS[id];
@@ -740,6 +736,7 @@ export class Game {
       if (id === "tsukin" && st.type === "labor" && d <= 15) res.push(st.id);
       else if (id === "taxi" && d <= 5) res.push(st.id);
       else if (id === "airport" && st.airport) res.push(st.id);
+      else if (id === "shinkansen" && st.lines.some((l) => LN[l].name.includes("新幹線"))) res.push(st.id);
     }
     return res.sort((a, b) => kmBetween(p.pos, a) - kmBetween(p.pos, b));
   }
@@ -784,16 +781,6 @@ export class Game {
     const nm = p.name;
     if (!p.items.includes(id)) return "none";
     switch (def.kind) {
-      case "dice": {
-        if (this.s.boost >= (def.dice ?? 0)) {
-          await this.say("すでに同等以上のサイコロ増加カードを使用している。", 1200);
-          return "none";
-        }
-        this.consume(p, id);
-        this.s.boost = def.dice ?? 0;
-        await this.say(`${nm}は${def.name}を使用した。サイコロが${1 + this.s.boost}個になる。`);
-        return "used";
-      }
       case "heal":
         this.consume(p, id);
         this.changeStamina(p, 10);
@@ -808,7 +795,13 @@ export class Game {
           return "none";
         }
         const title =
-          id === "tsukin" ? "半径15km以内の労働駅から移動先を選択" : id === "taxi" ? "半径5km以内の駅から移動先を選択" : "移動先の空港駅を選択";
+          id === "tsukin"
+            ? "半径15km以内の労働駅から移動先を選択"
+            : id === "taxi"
+              ? "半径5km以内の駅から移動先を選択"
+              : id === "shinkansen"
+                ? "新幹線で移動する駅を選択"
+                : "移動先の空港駅を選択";
         const dest = await this.chooseStation(p, title, targets);
         if (dest === null) return "none";
         this.consume(p, id);
@@ -917,11 +910,7 @@ export class Game {
     if (has("tsukin") && p.money < 25000 && p.stamina > 45 && this.warpTargets(p, "tsukin").length) return { type: "item", id: "tsukin" };
     if (has("taxi") && Math.random() < 0.15 && this.warpTargets(p, "taxi").length) return { type: "item", id: "taxi" };
     if (has("airport") && Math.random() < 0.1 && this.warpTargets(p, "airport").length) return { type: "item", id: "airport" };
-    if (this.s.boost === 0) {
-      for (const id of ["shinkansen", "tokkyu", "kaisoku"] as ItemId[]) {
-        if (has(id) && Math.random() < 0.6) return { type: "item", id };
-      }
-    }
+    if (has("shinkansen") && Math.random() < 0.3 && this.warpTargets(p, "shinkansen").length > 1) return { type: "item", id: "shinkansen" };
     return { type: "roll" };
   }
 

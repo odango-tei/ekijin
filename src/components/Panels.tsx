@@ -190,7 +190,7 @@ export function ActionPanel({ game }: { game: Game; v: number }) {
           className="w-full rounded-lg py-3 text-base font-extrabold shadow transition hover:brightness-110 active:scale-[0.99]"
           style={{ background: cur.color, color: cur.text }}
         >
-          サイコロを振る({1 + s.boost}個)
+          サイコロを振る
         </button>
         {grouped.length > 0 && (
           <div className="mt-2">
@@ -198,7 +198,7 @@ export function ActionPanel({ game }: { game: Game; v: number }) {
             <div className="grid grid-cols-1 gap-1">
               {grouped.map(([id, n]) => {
                 const def = ITEMS[id];
-                const disabled = def.kind === "figure" || (def.kind === "dice" && s.boost >= (def.dice ?? 0)) || (def.kind === "heal" && cur.stamina >= 100);
+                const disabled = def.kind === "figure" || (def.kind === "heal" && cur.stamina >= 100);
                 return (
                   <button
                     key={id}
