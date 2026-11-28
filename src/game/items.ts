@@ -11,9 +11,12 @@ export type ItemId =
   | "fig1"
   | "fig2"
   | "fig3"
-  | "rand100";
+  | "rand100"
+  | "onigiri"
+  | "pan"
+  | "energy";
 
-export type ItemKind = "warp" | "attack" | "heal" | "figure" | "gain";
+export type ItemKind = "warp" | "attack" | "heal" | "figure" | "gain" | "boost";
 
 export interface ItemDef {
   id: ItemId;
@@ -21,6 +24,7 @@ export interface ItemDef {
   price: number;
   desc: string;
   kind: ItemKind;
+  power?: number; // heal の回復量など
 }
 
 export const ITEMS: Record<ItemId, ItemDef> = {
@@ -32,11 +36,15 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   social: { id: "social", name: "ソーシャルディスタンスカード", price: 20000, kind: "attack", desc: "他の全員を現在地から5駅遠ざける" },
   zouzei: { id: "zouzei", name: "増税カード", price: 35000, kind: "attack", desc: "他の全員から所有駅数に応じた税を徴収" },
   okane: { id: "okane", name: "お金くれカード", price: 25000, kind: "attack", desc: "指定した相手の所持金の3割を奪う" },
-  raiokoshi: { id: "raiokoshi", name: "雷おこし", price: 500, kind: "heal", desc: "使用すると体力+10(浅草限定)" },
+  raiokoshi: { id: "raiokoshi", name: "雷おこし", price: 500, kind: "heal", power: 10, desc: "使用すると体力+10(浅草限定)" },
   fig1: { id: "fig1", name: "ロボットフィギュア", price: 10000, kind: "figure", desc: "" },
   fig2: { id: "fig2", name: "怪獣フィギュア", price: 10000, kind: "figure", desc: "" },
   fig3: { id: "fig3", name: "魔法少女フィギュア", price: 10000, kind: "figure", desc: "" },
   rand100: { id: "rand100", name: "ランダム100駅ゲットカード", price: 0, kind: "gain", desc: "使用するとランダムな100駅を獲得する最強アイテム(田中現三郎からのみ入手)" },
+  // アイテムマス(カード売場)でランダムに売られる食べ物・ドリンク
+  onigiri: { id: "onigiri", name: "おにぎり", price: 1000, kind: "heal", power: 15, desc: "使用すると体力+15" },
+  pan: { id: "pan", name: "パン", price: 2500, kind: "heal", power: 30, desc: "使用すると体力+30" },
+  energy: { id: "energy", name: "エナジードリンク", price: 5000, kind: "boost", desc: "使用すると3ターンの間サイコロ+2" },
 };
 
 export const CARD_IDS: ItemId[] = [

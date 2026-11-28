@@ -34,6 +34,13 @@ export default function MapView({ game, v, children }: Props) {
   const [selected, setSelected] = useState<number | null>(null);
   const animRef = useRef<number | null>(null);
   const movedRef = useRef(false);
+  // ズーム倍率の範囲。kが大きいほど広い範囲が見える(ズームアウト)。
+  // 固定上限だと画面サイズによっては全体が見えないので、全関東が収まる値を動的に使う
+  const MIN_K = 0.15;
+  const fitK = Math.max(WORLD.w / size.w, WORLD.h / size.h) * 1.08;
+  const maxKRef = useRef(8);
+  maxKRef.current = fitK;
+  const clampK = (k: number) => Math.min(maxKRef.current, Math.max(MIN_K, k));
 
   useEffect(() => {
     const el = boxRef.current;
@@ -87,7 +94,9 @@ export default function MapView({ game, v, children }: Props) {
       const mx = e.clientX - rect.left - rect.width / 2;
       const my = e.clientY - rect.top - rect.height / 2;
       const cur = viewRef.current;
-      const nk = Math.min(3.2, Math.max(0.22, cur.k * Math.pow(1.0017, e.deltaY)));
+      // deltaYを制限しないとトラックパッドの慣性で一気に最大/最小まで飛ぶ
+      const dy = Math.max(-240, Math.min(240, e.deltaY));
+      const nk = clampK(cur.k * Math.pow(1.0022, dy));
       const wx = cur.cx + mx * cur.k;
       const wy = cur.cy + my * cur.k;
       setView({ cx: wx - mx * nk, cy: wy - my * nk, k: nk });
@@ -127,7 +136,7 @@ export default function MapView({ game, v, children }: Props) {
 
   const zoomBy = (f: number) => {
     const cur = viewRef.current;
-    flyTo(cur.cx, cur.cy, Math.min(3.2, Math.max(0.22, cur.k * f)));
+    flyTo(cur.cx, cur.cy, clampK(cur.k * f));
   };
 
   const k = view.k;
