@@ -1,0 +1,310 @@
+import { LN, PREFS, ST } from "../data/stations";
+import { WEATHER_NAMES, yen, type Game, type Player } from "../game/engine";
+import { ITEMS, MAX_ITEMS, type ItemId } from "../game/items";
+
+const WEATHER_STYLE = [
+  "bg-amber-100 text-amber-800 border-amber-300",
+  "bg-slate-200 text-slate-700 border-slate-300",
+  "bg-sky-200 text-sky-900 border-sky-400",
+  "bg-indigo-300 text-indigo-950 border-indigo-500",
+];
+
+export function fmtTime(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function groupItems(items: ItemId[]): [ItemId, number][] {
+  const m = new Map<ItemId, number>();
+  items.forEach((i) => m.set(i, (m.get(i) ?? 0) + 1));
+  return [...m.entries()];
+}
+
+export function HeaderBar({ game, onExit }: { game: Game; v: number; onExit: () => void }) {
+  const s = game.s;
+  return (
+    <div className="flex items-center justify-between gap-2 bg-slate-800 px-3 py-2 text-white">
+      <div>
+        <div className="text-sm font-bold">
+          第 {Math.min(s.round, s.maxRounds)} / {s.maxRounds} ラウンド
+        </div>
+        <div className="text-[11px] text-slate-300">
+          {s.timeLeft !== null ? (
+            <span className={s.timeLeft <= 60 ? "font-bold text-rose-300" : ""}>残り時間 {fmtTime(s.timeLeft)}</span>
+          ) : (
+            <span>経過 {fmtTime(s.elapsed)}</span>
+          )}
+          {s.timeUp && <span className="ml-1 font-bold text-rose-300">時間切れ</span>}
+        </div>
+      </div>
+      <div className="flex items-center gap-1">
+        {[1, 2, 4].map((n) => (
+          <button
+            key={n}
+            onClick={() => game.setSpeed(n)}
+            className={`rounded px-2 py-1 text-xs font-bold ${s.speed === n ? "bg-white text-slate-900" : "bg-slate-600 text-slate-100 hover:bg-slate-500"}`}
+          >
+            x{n}
+          </button>
+        ))}
+        <button onClick={onExit} className="ml-1 rounded bg-rose-600 px-2 py-1 text-xs font-bold hover:bg-rose-500">
+          終了
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function WeatherPanel({ game }: { game: Game; v: number }) {
+  const s = game.s;
+  return (
+    <div className="rounded-xl bg-white p-2.5 shadow-sm">
+      <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-slate-600">
+        <span>天候(偏西風: 西から東へ移動)</span>
+        <span className="text-slate-400">更新 {s.windCount}回</span>
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {PREFS.map((pf, i) => (
+          <div key={pf.id} className={`rounded-md border px-0.5 py-1 text-center ${WEATHER_STYLE[s.weather[i]]}`}>
+            <div className="text-[10px] font-semibold leading-tight">{pf.name.replace(/[都県]$/, "")}</div>
+            <div className="text-xs font-bold">{WEATHER_NAMES[s.weather[i]]}</div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-1 flex items-center text-[10px] font-semibold text-slate-400">
+        <span>西</span>
+        <span className="mx-1 h-px flex-1 bg-slate-300" />
+        <span>東</span>
+      </div>
+      <div className="mt-1 space-y-0.5">
+        {s.suspensions.length === 0 ? (
+          <div className="text-[11px] text-slate-500">運転見合わせの路線はない</div>
+        ) : (
+          s.suspensions.map((sp) => (
+            <div key={sp.line + sp.pref} className="rounded bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+              運転見合わせ: {LN[sp.line].name}({PREFS.find((p) => p.id === sp.pref)?.name}) あと{sp.left}ラウンド
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PlayerCard({ game, p }: { game: Game; p: Player }) {
+  const s = game.s;
+  const active = s.current === p.id && s.phase === "playing";
+  const count = game.count(p.id);
+  return (
+    <div className={`rounded-xl border-2 bg-white p-2 shadow-sm ${active ? "" : "border-transparent"}`} style={active ? { borderColor: p.color } : undefined}>
+      <div className="flex items-center gap-2">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-extrabold" style={{ background: p.color, color: p.text }}>
+          {p.id + 1}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-bold">
+            {p.name}
+            <span className="ml-1 text-xs font-normal text-slate-500">{p.colorName}</span>
+            {p.slow && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-700">移動力低下</span>}
+            {p.skip && <span className="ml-1 rounded bg-rose-100 px-1 text-[10px] font-bold text-rose-700">休養</span>}
+          </div>
+          <div className="text-[11px] text-slate-500">現在地: {ST[p.pos].name}</div>
+        </div>
+        <div className="text-right leading-none">
+          <div className="text-xl font-extrabold">{count}</div>
+          <div className="text-[10px] text-slate-500">駅</div>
+        </div>
+      </div>
+      <div className="mt-1.5 flex items-center gap-2 text-xs">
+        <span className="w-20 shrink-0 font-bold tabular-nums">{yen(p.money)}</span>
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
+          <div className="h-full rounded-full transition-all" style={{ width: `${p.stamina}%`, background: p.stamina < 25 ? "#e11d48" : p.stamina < 50 ? "#f59e0b" : "#22c55e" }} />
+        </div>
+        <span className="w-12 shrink-0 text-right text-[11px] text-slate-600">体力{p.stamina}</span>
+      </div>
+      <div className="mt-1 flex min-h-[20px] flex-wrap gap-1">
+        {p.items.length === 0 ? (
+          <span className="text-[11px] text-slate-400">アイテムなし</span>
+        ) : (
+          groupItems(p.items).map(([id, n]) => (
+            <span key={id} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+              {ITEMS[id].name}
+              {n > 1 ? ` x${n}` : ""}
+            </span>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function PlayerCards({ game }: { game: Game; v: number }) {
+  return (
+    <div className="space-y-1.5">
+      {game.s.players.map((p) => (
+        <PlayerCard key={p.id} game={game} p={p} />
+      ))}
+    </div>
+  );
+}
+
+export function ActionPanel({ game }: { game: Game; v: number }) {
+  const s = game.s;
+  const pend = s.pending;
+  const cur = s.players[s.current];
+  const box = "rounded-xl border-2 bg-white p-3 shadow-md";
+  const style = { borderColor: cur.color };
+
+  if (s.phase === "ended") {
+    return (
+      <div className={box} style={style}>
+        <div className="text-sm font-bold">ゲームは終了した</div>
+      </div>
+    );
+  }
+
+  if (!pend) {
+    return (
+      <div className={box} style={style}>
+        <div className="flex items-center gap-2 text-sm font-semibold text-slate-600">
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full" style={{ background: cur.color }} />
+          {cur.name}({cur.colorName})が行動中
+        </div>
+      </div>
+    );
+  }
+
+  if (pend.kind === "action") {
+    const grouped = groupItems(cur.items);
+    return (
+      <div className={box} style={style}>
+        <div className="mb-2 flex items-center justify-between">
+          <div className="text-sm font-bold">
+            {cur.name}({cur.colorName})の手番
+          </div>
+          <div className="text-[11px] text-slate-500">所持 {cur.items.length}/{MAX_ITEMS}</div>
+        </div>
+        <button
+          onClick={() => game.answer({ type: "roll" })}
+          className="w-full rounded-lg py-3 text-base font-extrabold shadow transition hover:brightness-110 active:scale-[0.99]"
+          style={{ background: cur.color, color: cur.text }}
+        >
+          サイコロを振る({1 + s.boost}個)
+        </button>
+        {grouped.length > 0 && (
+          <div className="mt-2">
+            <div className="mb-1 text-[11px] font-bold text-slate-500">アイテムを使う(振る前に使用)</div>
+            <div className="grid grid-cols-1 gap-1">
+              {grouped.map(([id, n]) => {
+                const def = ITEMS[id];
+                const disabled = def.kind === "figure" || (def.kind === "dice" && s.boost >= (def.dice ?? 0)) || (def.kind === "heal" && cur.stamina >= 100);
+                return (
+                  <button
+                    key={id}
+                    disabled={disabled}
+                    onClick={() => game.answer({ type: "item", id })}
+                    className="rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40"
+                  >
+                    <div className="flex justify-between text-xs font-bold">
+                      <span>{def.name}</span>
+                      {n > 1 && <span className="text-slate-500">x{n}</span>}
+                    </div>
+                    <div className="text-[11px] text-slate-500">{def.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (pend.kind === "station" || pend.kind === "player") {
+    return (
+      <div className={box} style={style}>
+        <div className="mb-2 text-sm font-bold">{pend.title}</div>
+        {pend.kind === "station" && <div className="mb-1 text-[11px] text-slate-500">地図上の光る駅をクリックしても選択できる</div>}
+        <div className="thin-scroll max-h-56 space-y-1 overflow-y-auto pr-1">
+          {pend.options.map((o) => (
+            <button key={o.id} onClick={() => game.answer(o.id)} className="flex w-full items-center justify-between rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-left hover:border-orange-400 hover:bg-orange-50">
+              <span className="text-sm font-bold">{o.label}</span>
+              <span className="text-[11px] text-slate-500">{o.sub}</span>
+            </button>
+          ))}
+        </div>
+        {pend.cancellable && (
+          <button onClick={() => game.answer(null)} className="mt-2 w-full rounded-lg bg-slate-200 py-1.5 text-xs font-bold hover:bg-slate-300">
+            キャンセル
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className={box} style={style}>
+      <div className="text-sm font-bold">売場を利用中</div>
+    </div>
+  );
+}
+
+export function LogPanel({ game }: { game: Game; v: number }) {
+  return (
+    <div className="rounded-xl bg-white p-2.5 shadow-sm">
+      <div className="mb-1 text-xs font-bold text-slate-600">出来事の記録</div>
+      <div className="thin-scroll max-h-44 space-y-0.5 overflow-y-auto pr-1 text-[11px] leading-5 text-slate-700">
+        {game.s.log.slice(0, 40).map((l, i) => (
+          <div key={game.s.log.length - i + l} className={i === 0 ? "font-bold text-slate-900" : ""}>
+            {l}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ShopModal({ game }: { game: Game; v: number }) {
+  const pend = game.s.pending;
+  if (!pend || pend.kind !== "shop") return null;
+  const p = game.s.players[pend.pid];
+  const full = p.items.length >= MAX_ITEMS;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
+      <div className="pop-in w-full max-w-md rounded-2xl bg-white p-4 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <div className="text-base font-bold">{pend.title}</div>
+          <div className="text-right text-xs">
+            <div className="font-bold">{p.name}(所持金 {yen(p.money)})</div>
+            <div className="text-slate-500">所持品 {p.items.length}/{MAX_ITEMS}</div>
+          </div>
+        </div>
+        <div className="mt-3 space-y-2">
+          {pend.stock.map((id) => {
+            const def = ITEMS[id];
+            const can = p.money >= def.price && !full;
+            return (
+              <div key={id} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold">{def.name}</div>
+                  <div className="text-[11px] leading-4 text-slate-500">{def.desc}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-sm font-bold tabular-nums">{yen(def.price)}</div>
+                  <button disabled={!can} onClick={() => game.answer(id)} className="mt-1 rounded-lg bg-violet-600 px-3 py-1 text-xs font-bold text-white hover:bg-violet-500 disabled:bg-slate-300">
+                    購入
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {full && <div className="mt-2 text-xs font-semibold text-rose-600">所持品がいっぱいで購入できない</div>}
+        <button onClick={() => game.answer(null)} className="mt-3 w-full rounded-lg bg-slate-800 py-2 text-sm font-bold text-white hover:bg-slate-700">
+          売場を出る
+        </button>
+      </div>
+    </div>
+  );
+}
