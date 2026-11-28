@@ -1,6 +1,4 @@
 export type ItemId =
-  | "kaisoku"
-  | "tokkyu"
   | "tsukin"
   | "shinkansen"
   | "taxi"
@@ -14,7 +12,7 @@ export type ItemId =
   | "fig2"
   | "fig3";
 
-export type ItemKind = "dice" | "warp" | "attack" | "heal" | "figure";
+export type ItemKind = "warp" | "attack" | "heal" | "figure";
 
 export interface ItemDef {
   id: ItemId;
@@ -22,14 +20,11 @@ export interface ItemDef {
   price: number;
   desc: string;
   kind: ItemKind;
-  dice?: number;
 }
 
 export const ITEMS: Record<ItemId, ItemDef> = {
-  kaisoku: { id: "kaisoku", name: "快速乗車券", price: 5000, kind: "dice", dice: 1, desc: "サイコロが1個増える(小)" },
-  tokkyu: { id: "tokkyu", name: "特急乗車券", price: 15000, kind: "dice", dice: 2, desc: "サイコロが2個増える(中)" },
-  tsukin: { id: "tsukin", name: "通勤特急乗車券", price: 20000, kind: "warp", desc: "半径15km以内の労働駅へ移動" },
-  shinkansen: { id: "shinkansen", name: "新幹線乗車券", price: 30000, kind: "dice", dice: 4, desc: "サイコロが4個増える(大)" },
+  tsukin: { id: "tsukin", name: "通勤乗車券", price: 20000, kind: "warp", desc: "半径15km以内の労働駅へ移動" },
+  shinkansen: { id: "shinkansen", name: "新幹線乗車券", price: 30000, kind: "warp", desc: "新幹線の駅へ移動(新幹線に乗るだけ)" },
   taxi: { id: "taxi", name: "タクシーカード", price: 8000, kind: "warp", desc: "半径5km以内の駅へ移動" },
   airport: { id: "airport", name: "空港カード", price: 25000, kind: "warp", desc: "空港駅へ直接移動" },
   rukei: { id: "rukei", name: "流罪カード", price: 30000, kind: "attack", desc: "指定した相手を全駅からランダムな駅へ飛ばす" },
@@ -43,8 +38,6 @@ export const ITEMS: Record<ItemId, ItemDef> = {
 };
 
 export const CARD_IDS: ItemId[] = [
-  "kaisoku",
-  "tokkyu",
   "tsukin",
   "shinkansen",
   "taxi",
