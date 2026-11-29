@@ -64,10 +64,10 @@ export function WeatherPanel({ game }: { game: Game; v: number }) {
         <span>天候(偏西風: 西から東へ移動)</span>
         <span className="text-slate-400">更新 {s.windCount}回</span>
       </div>
-      <div className="grid grid-cols-7 gap-1">
+      <div className="thin-scroll flex gap-1 overflow-x-auto pb-1">
         {PREFS.map((pf, i) => (
-          <div key={pf.id} className={`rounded-md border px-0.5 py-1 text-center ${WEATHER_STYLE[s.weather[i]]}`}>
-            <div className="text-[10px] font-semibold leading-tight">{pf.name.replace(/[都県]$/, "")}</div>
+          <div key={pf.id} className={`w-12 shrink-0 rounded-md border px-0.5 py-1 text-center ${WEATHER_STYLE[s.weather[i]]}`}>
+            <div className="truncate text-[10px] font-semibold leading-tight">{pf.name.replace(/[都県府]$/, "")}</div>
             <div className="text-xs font-bold">{WEATHER_NAMES[s.weather[i]]}</div>
           </div>
         ))}

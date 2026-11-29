@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ADJ, EDGES, LN, PREFS, PREF_CENTER, PREF_INDEX, ST, TYPE_INFO, WORLD } from "../data/stations";
+import { ADJ, EDGES, LN, PREFS, PREF_CENTER, PREF_INDEX, ST, TYPE_INFO, WORLD, stationByName } from "../data/stations";
 import { LAND as LAND_POLYS } from "../data/geo";
 import { WEATHER_NAMES, lineNamesOf, type Game } from "../game/engine";
 
@@ -27,7 +27,7 @@ export default function MapView({ game, v, children }: Props) {
   const s = game.s;
   const boxRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 900, h: 600 });
-  const tokyo = ST.find((x) => x.name === "東京")!;
+  const tokyo = ST[stationByName("東京")];
   const [view, setView] = useState<View>({ cx: tokyo.x - 20, cy: tokyo.y + 20, k: 0.8 });
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -140,6 +140,14 @@ export default function MapView({ game, v, children }: Props) {
   };
 
   const k = view.k;
+  const vbW = size.w * k;
+  const vbH = size.h * k;
+  // 表示範囲外の駅・路線は描画しない(全国データ対応の軽量化)
+  const vx0 = view.cx - vbW / 2 - 80;
+  const vx1 = view.cx + vbW / 2 + 80;
+  const vy0 = view.cy - vbH / 2 - 80;
+  const vy1 = view.cy + vbH / 2 + 80;
+  const inView = (x: number, y: number) => x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1;
   const candidates = s.pending && s.pending.kind === "station" ? s.pending.options.map((o) => o.id) : null;
   const candKey = candidates ? candidates.join(",") : "";
 
@@ -197,8 +205,13 @@ export default function MapView({ game, v, children }: Props) {
   }, [weatherKey]);
 
   const suspKey = s.suspensions.map((x) => `${x.line}${x.pref}`).join(",");
+  const viewKey = `${view.cx.toFixed(1)},${view.cy.toFixed(1)},${k},${size.w},${size.h}`;
   const edges = useMemo(() => {
-    const edgeEls = EDGES.map((e, idx) => {
+    const edgeEls = EDGES.filter((e) => {
+      let mnx = Infinity, mxx = -Infinity, mny = Infinity, mxy = -Infinity;
+      for (const p of e.pts) { if (p[0] < mnx) mnx = p[0]; if (p[0] > mxx) mxx = p[0]; if (p[1] < mny) mny = p[1]; if (p[1] > mxy) mxy = p[1]; }
+      return mxx >= vx0 && mnx <= vx1 && mxy >= vy0 && mny <= vy1;
+    }).map((e, idx) => {
       const d = e.pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
       const real = e.lines.filter((l) => !LN[l].transfer);
       const suspended = real.length > 0 && real.every((l) => game.blocked(l, e.a, e.b));
@@ -226,19 +239,20 @@ export default function MapView({ game, v, children }: Props) {
 
     return edgeEls;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [suspKey]);
+  }, [suspKey, viewKey]);
 
   const layers = useMemo(() => {
     const cand = new Set(candKey ? candKey.split(",").map(Number) : []);
-    const prefLabels = PREFS.map((pf, i) => {
+    const prefLabels = PREFS.filter((pf) => inView(...PREF_CENTER[pf.id])).map((pf) => {
+      const ii = PREFS.indexOf(pf);
       const [x, y] = PREF_CENTER[pf.id];
       return (
         <g key={pf.id} transform={`translate(${x} ${y}) scale(${k})`} pointerEvents="none">
           <text textAnchor="middle" fontSize={16} fontWeight={700} fill="#2b3a4d" opacity={0.5} y={-4}>
             {pf.name}
           </text>
-          <text textAnchor="middle" fontSize={13} fontWeight={700} fill={s.weather[i] >= 2 ? "#1f3b6b" : "#6b5a2b"} opacity={0.6} y={12}>
-            {WEATHER_NAMES[s.weather[i]]}
+          <text textAnchor="middle" fontSize={13} fontWeight={700} fill={s.weather[ii] >= 2 ? "#1f3b6b" : "#6b5a2b"} opacity={0.6} y={12}>
+            {WEATHER_NAMES[s.weather[ii]]}
           </text>
         </g>
       );
@@ -263,7 +277,7 @@ export default function MapView({ game, v, children }: Props) {
     // 駅と名前
     const occupied = new Set<string>();
     const playerPos = new Set(s.players.map((p) => p.pos));
-    const order = [...ST].sort((a, b) => {
+    const order = ST.filter((st) => inView(st.x, st.y)).sort((a, b) => {
       const pa = (cand.has(a.id) ? 100 : 0) + (playerPos.has(a.id) ? 90 : 0) + a.lines.filter((l) => !LN[l].transfer).length * 5 + (a.type === "tourism" ? 2 : 0);
       const pb = (cand.has(b.id) ? 100 : 0) + (playerPos.has(b.id) ? 90 : 0) + b.lines.filter((l) => !LN[l].transfer).length * 5 + (b.type === "tourism" ? 2 : 0);
       return pb - pa || a.id - b.id;
@@ -283,7 +297,7 @@ export default function MapView({ game, v, children }: Props) {
       labelSet.add(st.id);
     }
 
-    const stations = ST.map((st) => {
+    const stations = order.map((st) => {
       const owner = s.owner[st.id];
       const hub = st.lines.filter((l) => !LN[l].transfer).length >= 2;
       const r = hub ? 6.5 : 5;
@@ -318,7 +332,7 @@ export default function MapView({ game, v, children }: Props) {
 
     return { prefLabels, suspMarks, stations };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [v, k, candKey]);
+  }, [v, k, candKey, viewKey]);
 
   // プレイヤー駒
   const tokens = (() => {
@@ -348,8 +362,6 @@ export default function MapView({ game, v, children }: Props) {
     });
   })();
 
-  const vbW = size.w * k;
-  const vbH = size.h * k;
   const selSt = selected !== null ? ST[selected] : null;
 
   return (

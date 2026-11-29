@@ -4,9 +4,9 @@ import {
   PREFS,
   PREF_INDEX,
   ST,
-  STATION_BY_NAME,
   TOURISM,
   kmBetween,
+  stationByName,
   type Pref,
 } from "../data/stations";
 import { CARD_IDS, FIGURE_IDS, ITEMS, MAX_ITEMS, type ItemId } from "./items";
@@ -124,7 +124,7 @@ export class Game {
 
   constructor(cfg: GameConfig) {
     this.cfg = cfg;
-    const starts = ["新宿", "上野", "横浜", "千葉"].map((n) => STATION_BY_NAME.get(n)!);
+    const starts = ["新宿", "上野", "横浜", "千葉"].map((n) => stationByName(n));
     const players: Player[] = PLAYER_STYLES.map((st, i) => ({
       id: i,
       name: cfg.mode === "solo" ? (i === 0 ? "あなた" : `CPU${i}`) : `プレイヤー${i + 1}`,
@@ -578,6 +578,7 @@ export class Game {
   async stationEffect(p: Player) {
     const st = ST[p.pos];
     const nm = p.name;
+    const base = st.name.replace(/（[^）]*）$/, "");
     switch (st.type) {
       case "labor": {
         const tbl = {
@@ -607,13 +608,13 @@ export class Game {
             `${nm}は${st.name}で${t.desc}。体力+${t.stamina}${t.money < 0 ? `、${yen(pay)}を支払った` : ""}。`,
           );
         }
-        if (st.name === "浅草") {
+        if (base === "浅草") {
           if (p.items.length < MAX_ITEMS && !p.items.includes("raiokoshi")) {
             this.giveItem(p, "raiokoshi");
             await this.say(`${nm}は浅草の名物、雷おこしを1個もらった。`);
           }
           await this.shop(p, ["raiokoshi"], "浅草の限定品売場");
-        } else if (st.name === "秋葉原") {
+        } else if (base === "秋葉原") {
           await this.shop(p, FIGURE_IDS, "秋葉原のフィギュア売場");
         }
         break;
@@ -628,20 +629,24 @@ export class Game {
       case "eventmasu":
         await this.eventMasuAt(p);
         break;
+      case "guest":
+        await this.guestAt(p);
+        break;
     }
   }
 
   async eventAt(p: Player) {
     const st = ST[p.pos];
     const nm = p.name;
-    if (st.name === "泉岳寺") {
+    const base = st.name.replace(/（[^）]*）$/, "");
+    if (base === "泉岳寺") {
       this.changeStamina(p, 15);
       const pay = Math.min(p.money, 2000);
       p.money -= pay;
       await this.say(`${nm}は泉岳寺の義士祭に参加した。体力+15、${yen(pay)}を寄付した。`);
       return;
     }
-    if (st.name === "中野") {
+    if (base === "中野") {
       const n = this.figureCount(p);
       if (n > 0) {
         const gain = n * 30000;
@@ -656,7 +661,7 @@ export class Game {
       }
       return;
     }
-    if (st.name === "池袋") {
+    if (base === "池袋") {
       const n = this.figureCount(p);
       if (n >= 3) {
         p.money += 100000;
@@ -744,6 +749,40 @@ export class Game {
     } else {
       p.money += 1000000;
       await this.say(`田中現三郎「現金か、現実主義じゃのう！」${nm}は${yen(1000000)}を受け取った！`, 2400);
+    }
+  }
+
+  // ゲストマス: ランダムなゲストキャラが現れてプレゼントをくれる
+  async guestAt(p: Player) {
+    const nm = p.name;
+    const st = ST[p.pos];
+    const guests: { name: string; line: string }[] = [
+      { name: "旅の僧侶", line: "「ほっほっほ。旅の安全を祈っておるよ」" },
+      { name: "駅長さん", line: "「よく来たな。今日はいいことあるぞ」" },
+      { name: "町の子ども", line: "「おにいちゃん、これあげる！」" },
+      { name: "旅人", line: "「同じ道を往く者よ、これを持っていけ」" },
+      { name: "白い犬", line: "「わん！」……なぜか置いていった" },
+      { name: "謎のロボット", line: "「ピポー。プレゼントデス」" },
+      { name: "行商人", line: "「今日だけだぞ、安くしとくよ」" },
+      { name: "猫の駅長", line: "「にゃーん」……気まぐれで去っていった" },
+    ];
+    const g = pick(guests);
+    await this.say(`${nm}は${st.name}のゲストマスで「${g.name}」に会った。${g.line}`, 2000);
+    const r = Math.random();
+    if (r < 0.4) {
+      const m = Math.round(rint(3000, 20000) / 100) * 100;
+      p.money += m;
+      await this.say(`${g.name}から${yen(m)}をもらった！`);
+    } else if (r < 0.65) {
+      const d = rint(10, 25);
+      this.changeStamina(p, d);
+      await this.say(`${g.name}から元気をもらった。体力+${d}。`);
+    } else if (r < 0.85) {
+      const id = pick(CARD_IDS.filter((c) => c !== "airport"));
+      if (this.giveItem(p, id)) await this.say(`${g.name}から${ITEMS[id].name}をもらった！`);
+      else await this.say(`${g.name}からカードをもらったが、所持品がいっぱいだった。`);
+    } else {
+      await this.say(`${g.name}は気まぐれでどこかへ去っていった……`);
     }
   }
 
