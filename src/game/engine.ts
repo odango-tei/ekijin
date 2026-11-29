@@ -125,7 +125,8 @@ export type Prompt =
 export type Act = { type: "roll" } | { type: "item"; id: ItemId };
 
 export interface GameConfig {
-  mode: "solo" | "hotseat" | "solo32"; // solo32 = 人間1人 + CPU31人の32人対戦
+  mode: "solo" | "hotseat";
+  cpuCount?: number; // solo時のCPU人数(1〜31)。未指定は3
   rounds: number;
   minutes: number;
   speed: number;
@@ -189,10 +190,11 @@ export class Game {
 
   constructor(cfg: GameConfig) {
     this.cfg = cfg;
-    const nPlayers = cfg.mode === "solo32" ? 32 : 4;
+    const cpuCount = Math.max(1, Math.min(31, cfg.cpuCount ?? 3));
+    const nPlayers = cfg.mode === "hotseat" ? 4 : 1 + cpuCount; // CPU1〜CPU31まで選べる
     let starts: number[];
-    if (nPlayers === 4) {
-      starts = ["新宿", "上野", "横浜", "千葉"].map((n) => stationByName(n));
+    if (nPlayers <= 4) {
+      starts = ["新宿", "上野", "横浜", "千葉"].map((n) => stationByName(n)).slice(0, nPlayers);
     } else {
       // 32人対戦: 全国に分散した乗換駅(ハブ)から経度順に均等に32駅選ぶ
       const hubs = ST.filter((x) => x.lines.filter((l) => !LN[l].transfer).length >= 2)
