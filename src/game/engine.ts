@@ -92,6 +92,7 @@ export interface Player {
   slow: boolean;
   skip: boolean;
   boost: number; // エナジードリンク: 残りターン数(サイコロ+2)
+  ride: boolean; // 新幹線乗車券使用中: このターンは新幹線(有料路線)に乗れる
 }
 
 export interface Suspension {
@@ -200,6 +201,7 @@ export class Game {
       slow: false,
       skip: false,
       boost: 0,
+      ride: false,
     }));
     const owner = new Array(ST.length).fill(-1);
     players.forEach((p) => (owner[p.pos] = p.id));
@@ -326,12 +328,12 @@ export class Game {
     );
   }
 
-  nextOptions(pos: number, prev: number): NextOpt[] {
+  nextOptions(pos: number, prev: number, allowPaid = false): NextOpt[] {
     const map = new Map<number, NextOpt>();
     for (const e of ADJ[pos]) {
       if (this.blocked(e.line, pos, e.to)) continue;
       // 新幹線などの有料路線は通常移動では乗れない(新幹線乗車券カードでのみ移動可)
-      if (!LN[e.line].transfer && LN[e.line].paid) continue;
+      if (!LN[e.line].transfer && LN[e.line].paid && !allowPaid) continue;
       const ex = map.get(e.to);
       if (ex) {
         ex.lines.push(e.line);
@@ -550,7 +552,7 @@ export class Game {
     s.moveLeft = left;
     this.emit();
     while (left > 0) {
-      const opts = this.nextOptions(p.pos, p.prev);
+      const opts = this.nextOptions(p.pos, p.prev, p.ride);
       if (opts.length === 0) {
         const any = ADJ[p.pos].some(
           (e) => !this.blocked(e.line, p.pos, e.to) && (LN[e.line].transfer || !LN[e.line].paid),
@@ -619,6 +621,7 @@ export class Game {
       this.log(`${p.name}の体力が尽きた。次の手番は休養となる。`);
     }
     if (p.boost > 0) p.boost--;
+    p.ride = false; // 新幹線乗車券の効力はそのターン限り
     this.emit();
     await this.sleep(300);
   }
@@ -662,7 +665,7 @@ export class Game {
         await this.shop(p, st.stock, `${st.name}駅のカード売場`);
         break;
       case "tourism": {
-        const t = TOURISM[st.name];
+        const t = TOURISM[base];
         if (t) {
           const pay = Math.min(p.money, -t.money);
           if (t.money < 0) p.money -= pay;
@@ -670,6 +673,10 @@ export class Game {
           await this.say(
             `${nm}は${st.name}で${t.desc}。体力+${t.stamina}${t.money < 0 ? `、${yen(pay)}を支払った` : ""}。`,
           );
+        } else {
+          // 全国の観光駅(定義なし)は一律: 観光して体力回復
+          this.changeStamina(p, 12);
+          await this.say(`${nm}は${st.name}を観光した。体力+12。`);
         }
         if (base === "浅草") {
           if (p.items.length < MAX_ITEMS && !p.items.includes("raiokoshi")) {
@@ -779,7 +786,7 @@ export class Game {
   }
 
   async eventMasuAt(p: Player) {
-    // イベントマス: 0.5%の確率でイベントキャラ「田中現三郎」(白色の猫)に会える
+    // イベント駅: 0.5%の確率でイベントキャラ「田中現三郎」(白色の猫)に会える
     if (Math.random() < 0.005) {
       await this.tanakaEvent(p);
       return;
@@ -789,7 +796,7 @@ export class Game {
 
   async tanakaEvent(p: Player) {
     const nm = p.name;
-    await this.say("イベントマスに……白い猫が座っていた！", 1600);
+    await this.say("イベント駅に……白い猫が座っていた！", 1600);
     const choice = p.cpu
       ? pick([1, 2])
       : await this.ask<number>({
@@ -815,11 +822,11 @@ export class Game {
     }
   }
 
-  // ゲストマス: ランダムなゲストキャラが現れてプレゼントをくれる
+  // ゲスト駅: ランダムなゲストキャラが現れてプレゼントをくれる
   async guestAt(p: Player) {
     const nm = p.name;
     const st = ST[p.pos];
-    // ゲストマスでも0.5%でイベントキャラ「田中現三郎」に会える
+    // ゲスト駅でも0.5%でイベントキャラ「田中現三郎」に会える
     if (Math.random() < 0.005) {
       await this.tanakaEvent(p);
       return;
@@ -835,7 +842,7 @@ export class Game {
       { name: "猫の駅長", line: "「にゃーん」……気まぐれで去っていった" },
     ];
     const g = pick(guests);
-    await this.say(`${nm}は${st.name}のゲストマスで「${g.name}」に会った。${g.line}`, 2000);
+    await this.say(`${nm}は${st.name}のゲスト駅で「${g.name}」に会った。${g.line}`, 2000);
     const r = Math.random();
     if (r < 0.4) {
       const m = Math.round(rint(3000, 20000) / 100) * 100;
@@ -882,7 +889,7 @@ export class Game {
 
   cpuBuy(p: Player, stock: ItemId[]): ItemId | null {
     if (p.items.length >= MAX_ITEMS) return null;
-    const prio: ItemId[] = ["raiokoshi", "onigiri", "pan", "energy", "shinkansen", "zouzei", "okane", "rukei", "tsukin", "social", "taxi", "airport", "fig1", "fig2", "fig3"];
+    const prio: ItemId[] = ["raiokoshi", "onigiri", "pan", "energy", "shinkansen", "zouzei", "okane", "rukei", "tsukin", "social", "taxi", "supertaxi", "airport", "fig1", "fig2", "fig3"];
     for (const id of prio) {
       if (!stock.includes(id)) continue;
       const def = ITEMS[id];
@@ -904,8 +911,8 @@ export class Game {
       const d = kmBetween(p.pos, st.id);
       if (id === "tsukin" && st.type === "labor" && d <= 15) res.push(st.id);
       else if (id === "taxi" && d <= 5) res.push(st.id);
+      else if (id === "supertaxi" && d <= 30) res.push(st.id);
       else if (id === "airport" && st.airport) res.push(st.id);
-      else if (id === "shinkansen" && st.lines.some((l) => LN[l].name.includes("新幹線"))) res.push(st.id);
     }
     return res.sort((a, b) => kmBetween(p.pos, a) - kmBetween(p.pos, b));
   }
@@ -960,6 +967,11 @@ export class Game {
         p.boost = 3;
         await this.say(`${nm}は${def.name}を飲んだ。3ターンの間サイコロ+2！`);
         return "used";
+      case "ride":
+        this.consume(p, id);
+        p.ride = true;
+        await this.say(`${nm}は${def.name}を使い、新幹線に乗車した！このターンの移動で新幹線に乗れる。`, 1600);
+        return "used";
       case "figure":
         return "none";
       case "gain": {
@@ -985,8 +997,8 @@ export class Game {
             ? "半径15km以内の労働駅から移動先を選択"
             : id === "taxi"
               ? "半径5km以内の駅から移動先を選択"
-              : id === "shinkansen"
-                ? "新幹線で移動する駅を選択"
+              : id === "supertaxi"
+                ? "半径30km以内の駅から移動先を選択"
                 : "移動先の空港駅を選択";
         const dest = await this.chooseStation(p, title, targets);
         if (dest === null) return "none";
@@ -1097,8 +1109,9 @@ export class Game {
     if (has("social") && Math.random() < 0.25) return { type: "item", id: "social" };
     if (has("tsukin") && p.money < 25000 && p.stamina > 45 && this.warpTargets(p, "tsukin").length) return { type: "item", id: "tsukin" };
     if (has("taxi") && Math.random() < 0.15 && this.warpTargets(p, "taxi").length) return { type: "item", id: "taxi" };
+    if (has("supertaxi") && Math.random() < 0.15 && this.warpTargets(p, "supertaxi").length) return { type: "item", id: "supertaxi" };
     if (has("airport") && Math.random() < 0.1 && this.warpTargets(p, "airport").length) return { type: "item", id: "airport" };
-    if (has("shinkansen") && Math.random() < 0.3 && this.warpTargets(p, "shinkansen").length > 1) return { type: "item", id: "shinkansen" };
+    if (has("shinkansen") && Math.random() < 0.3) return { type: "item", id: "shinkansen" }; // 新幹線に乗って移動する
     return { type: "roll" };
   }
 

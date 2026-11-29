@@ -43,7 +43,7 @@ export function HeaderBar({ game, onExit }: { game: Game; v: number; onExit: () 
         </div>
       </div>
       <div className="flex items-center gap-1">
-        {[1, 2, 4].map((n) => (
+        {[1, 2, 4, 8, 16].map((n) => (
           <button
             key={n}
             onClick={() => game.setSpeed(n)}

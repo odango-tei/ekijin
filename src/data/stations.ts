@@ -419,10 +419,10 @@ for (const s of ST) {
   else if (kanto && UNMANNED.has(base) && (!UNMANNED_PREF[base] || UNMANNED_PREF[base] === s.pref) && !hub && s.zone !== "core") type = "unmanned";
   else {
     const r = rng();
-    // アイテムマスは減らし、イベントマスとゲストマスを設ける
-    if (s.zone === "core") type = r < 0.48 ? "labor" : r < 0.58 ? "item" : r < 0.68 ? "eventmasu" : r < 0.74 ? "guest" : "event";
-    else if (s.zone === "suburb") type = r < 0.45 ? "labor" : r < 0.55 ? "item" : r < 0.63 ? "eventmasu" : r < 0.69 ? "guest" : "event";
-    else type = r < 0.3 ? "labor" : r < 0.35 ? "item" : r < 0.43 ? "eventmasu" : r < 0.49 ? "guest" : "event";
+    // アイテム駅は減らし、イベント駅とゲスト駅を設ける
+    if (s.zone === "core") type = r < 0.48 ? "labor" : r < 0.58 ? "item" : r < 0.68 ? "eventmasu" : r < 0.74 ? "guest" : r < 0.94 ? "event" : "tourism";
+    else if (s.zone === "suburb") type = r < 0.45 ? "labor" : r < 0.55 ? "item" : r < 0.63 ? "eventmasu" : r < 0.69 ? "guest" : r < 0.92 ? "event" : "tourism";
+    else type = r < 0.30 ? "labor" : r < 0.35 ? "item" : r < 0.43 ? "eventmasu" : r < 0.49 ? "guest" : r < 0.90 ? "event" : "tourism";
   }
   s.type = type;
   if (type === "item") {
@@ -444,8 +444,8 @@ export const TYPE_INFO: Record<StationType, { name: string; color: string; desc:
   tourism: { name: "観光駅", color: "#ec4899", desc: "固有の効果や限定品がある" },
   unmanned: { name: "無人駅", color: "#6b7280", desc: "移動力が低下する" },
   event: { name: "イベント駅", color: "#0d9488", desc: "出来事が起こる" },
-  eventmasu: { name: "イベントマス", color: "#ff6d00", desc: "出来事が起こる。0.5%で田中現三郎に会える" },
-  guest: { name: "ゲストマス", color: "#a855f7", desc: "ゲストが現れる。0.5%で田中現三郎に会える" },
+  eventmasu: { name: "イベント駅", color: "#ff6d00", desc: "出来事が起こる。0.5%で田中現三郎に会える" },
+  guest: { name: "ゲスト駅", color: "#a855f7", desc: "ゲストが現れる。0.5%で田中現三郎に会える" },
 };
 
 // 地域の中心 (天候ラベル用)
