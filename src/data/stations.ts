@@ -420,9 +420,9 @@ for (const s of ST) {
   else {
     const r = rng();
     // アイテムマスは減らし、イベントマスとゲストマスを設ける
-    if (s.zone === "core") type = r < 0.48 ? "labor" : r < 0.58 ? "item" : r < 0.68 ? "eventmasu" : r < 0.74 ? "guest" : "event";
-    else if (s.zone === "suburb") type = r < 0.45 ? "labor" : r < 0.55 ? "item" : r < 0.63 ? "eventmasu" : r < 0.69 ? "guest" : "event";
-    else type = r < 0.3 ? "labor" : r < 0.35 ? "item" : r < 0.43 ? "eventmasu" : r < 0.49 ? "guest" : "event";
+    if (s.zone === "core") type = r < 0.48 ? "labor" : r < 0.58 ? "item" : r < 0.68 ? "eventmasu" : r < 0.74 ? "guest" : r < 0.94 ? "event" : "tourism";
+    else if (s.zone === "suburb") type = r < 0.45 ? "labor" : r < 0.55 ? "item" : r < 0.63 ? "eventmasu" : r < 0.69 ? "guest" : r < 0.92 ? "event" : "tourism";
+    else type = r < 0.30 ? "labor" : r < 0.35 ? "item" : r < 0.43 ? "eventmasu" : r < 0.49 ? "guest" : r < 0.90 ? "event" : "tourism";
   }
   s.type = type;
   if (type === "item") {

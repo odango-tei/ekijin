@@ -2,6 +2,7 @@ export type ItemId =
   | "tsukin"
   | "shinkansen"
   | "taxi"
+  | "supertaxi"
   | "airport"
   | "rukei"
   | "social"
@@ -16,7 +17,7 @@ export type ItemId =
   | "pan"
   | "energy";
 
-export type ItemKind = "warp" | "attack" | "heal" | "figure" | "gain" | "boost";
+export type ItemKind = "warp" | "ride" | "attack" | "heal" | "figure" | "gain" | "boost";
 
 export interface ItemDef {
   id: ItemId;
@@ -29,8 +30,9 @@ export interface ItemDef {
 
 export const ITEMS: Record<ItemId, ItemDef> = {
   tsukin: { id: "tsukin", name: "通勤乗車券", price: 20000, kind: "warp", desc: "半径15km以内の労働駅へ移動" },
-  shinkansen: { id: "shinkansen", name: "新幹線乗車券", price: 30000, kind: "warp", desc: "新幹線の駅へ移動(新幹線に乗るだけ。通常移動では新幹線に乗れない)" },
+  shinkansen: { id: "shinkansen", name: "新幹線乗車券", price: 30000, kind: "ride", desc: "使用するとそのターンの移動で新幹線(有料路線)に乗れる(新幹線の駅へワープするのではなく、新幹線に乗って進む)" },
   taxi: { id: "taxi", name: "タクシーカード", price: 8000, kind: "warp", desc: "半径5km以内の駅へ移動" },
+  supertaxi: { id: "supertaxi", name: "スーパータクシー券", price: 15000, kind: "warp", desc: "半径30km以内の駅へ移動" },
   airport: { id: "airport", name: "空港カード", price: 25000, kind: "warp", desc: "空港駅へ直接移動" },
   rukei: { id: "rukei", name: "流罪カード", price: 30000, kind: "attack", desc: "指定した相手を全駅からランダムな駅へ飛ばす" },
   social: { id: "social", name: "ソーシャルディスタンスカード", price: 20000, kind: "attack", desc: "他の全員を現在地から5駅遠ざける" },
@@ -51,6 +53,7 @@ export const CARD_IDS: ItemId[] = [
   "tsukin",
   "shinkansen",
   "taxi",
+  "supertaxi",
   "airport",
   "rukei",
   "social",

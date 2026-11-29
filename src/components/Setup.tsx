@@ -123,6 +123,8 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
                   { v: 1, label: "標準" },
                   { v: 2, label: "速い" },
                   { v: 4, label: "最速" },
+                  { v: 8, label: "8倍" },
+                  { v: 16, label: "16倍" },
                 ]}
               />
             </div>
