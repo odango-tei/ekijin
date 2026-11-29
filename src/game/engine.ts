@@ -756,6 +756,14 @@ export class Game {
   async guestAt(p: Player) {
     const nm = p.name;
     const st = ST[p.pos];
+<<<<<<< HEAD
+    // ゲストマスでも0.5%でイベントキャラ「田中現三郎」に会える
+    if (Math.random() < 0.005) {
+      await this.tanakaEvent(p);
+      return;
+    }
+=======
+>>>>>>> origin/main
     const guests: { name: string; line: string }[] = [
       { name: "旅の僧侶", line: "「ほっほっほ。旅の安全を祈っておるよ」" },
       { name: "駅長さん", line: "「よく来たな。今日はいいことあるぞ」" },
