@@ -30,7 +30,12 @@ function Choice<T extends string | number>({
 }
 
 export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void }) {
+<<<<<<< HEAD
+  const [mode, setMode] = useState<"solo" | "hotseat">("solo");
+  const [cpuCount, setCpuCount] = useState(3); // CPU1〜31人まで選択可
+=======
   const [mode, setMode] = useState<"solo" | "hotseat" | "solo32">("solo");
+>>>>>>> origin/main
   const [rounds, setRounds] = useState(15);
   const [minutes, setMinutes] = useState(0);
   const [speed, setSpeed] = useState(1);
@@ -38,10 +43,10 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
 
   return (
     <div className="min-h-full overflow-y-auto bg-gradient-to-br from-slate-900 via-slate-800 to-sky-900 px-4 py-8 text-white">
-      <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1.1fr_1fr]">
-        <div>
-          <div className="mb-3 flex gap-1.5">
-            {PLAYER_STYLES.map((p) => (
+      <div className="mx-auto grid w-full max-w-5xl gap-6 lg:grid-cols-[1.1fr_1fr]">
+        <div className="min-w-0">
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {PLAYER_STYLES.slice(0, mode === "hotseat" ? 4 : 1 + cpuCount).map((p) => (
               <span key={p.colorName} className="h-2 w-12 rounded-full" style={{ background: p.color }} />
             ))}
           </div>
@@ -66,7 +71,7 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white p-5 text-slate-800 shadow-2xl">
+        <div className="min-w-0 rounded-2xl bg-white p-5 text-slate-800 shadow-2xl">
           <div className="space-y-5">
             <div>
               <div className="mb-2 text-sm font-bold">対戦方法</div>
@@ -74,12 +79,23 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
                 value={mode}
                 onChange={setMode}
                 options={[
-                  { v: "solo", label: "人間1人 と CPU3人" },
+                  { v: "solo", label: "人間1人 と CPU" },
                   { v: "hotseat", label: "4人交代制" },
                   { v: "solo32", label: "人間1人 と CPU31人(32人対戦)" },
                 ]}
               />
             </div>
+            {mode === "solo" && (
+              <div>
+                <div className="mb-2 text-sm font-bold">CPUの人数</div>
+                <Choice
+                  value={cpuCount}
+                  onChange={setCpuCount}
+                  options={Array.from({ length: 31 }, (_, i) => ({ v: i + 1, label: `CPU${i + 1}` }))}
+                />
+                <div className="mt-1 text-xs text-slate-500">CPU1〜CPU31まで選べる(32人対戦はCPU31)</div>
+              </div>
+            )}
             <div>
               <div className="mb-2 text-sm font-bold">開始する季節(開始月)</div>
               <Choice
@@ -129,8 +145,8 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
                 ]}
               />
             </div>
-            <div className="flex items-center gap-2 text-xs">
-              {PLAYER_STYLES.map((p, i) => (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {PLAYER_STYLES.slice(0, mode === "hotseat" ? 4 : 1 + cpuCount).map((p, i) => (
                 <span key={p.colorName} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 font-bold">
                   <span className="inline-block h-3 w-3 rounded-full" style={{ background: p.color }} />
                   {mode === "hotseat" ? `P${i + 1}` : i === 0 ? "あなた" : `CPU${i}`}
@@ -138,7 +154,7 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
               ))}
             </div>
             <button
-              onClick={() => onStart({ mode, rounds, minutes, speed, startMonth })}
+              onClick={() => onStart({ mode, rounds, minutes, speed, startMonth, cpuCount: mode === "solo" ? cpuCount : undefined })}
               className="w-full rounded-xl bg-sky-600 py-3.5 text-lg font-black text-white shadow-lg transition hover:bg-sky-500 active:scale-[0.99]"
             >
               ゲームを始める
