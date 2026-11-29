@@ -786,7 +786,7 @@ export class Game {
   }
 
   async eventMasuAt(p: Player) {
-    // イベントマス: 0.5%の確率でイベントキャラ「田中現三郎」(白色の猫)に会える
+    // イベント駅: 0.5%の確率でイベントキャラ「田中現三郎」(白色の猫)に会える
     if (Math.random() < 0.005) {
       await this.tanakaEvent(p);
       return;
@@ -796,7 +796,7 @@ export class Game {
 
   async tanakaEvent(p: Player) {
     const nm = p.name;
-    await this.say("イベントマスに……白い猫が座っていた！", 1600);
+    await this.say("イベント駅に……白い猫が座っていた！", 1600);
     const choice = p.cpu
       ? pick([1, 2])
       : await this.ask<number>({
@@ -822,11 +822,11 @@ export class Game {
     }
   }
 
-  // ゲストマス: ランダムなゲストキャラが現れてプレゼントをくれる
+  // ゲスト駅: ランダムなゲストキャラが現れてプレゼントをくれる
   async guestAt(p: Player) {
     const nm = p.name;
     const st = ST[p.pos];
-    // ゲストマスでも0.5%でイベントキャラ「田中現三郎」に会える
+    // ゲスト駅でも0.5%でイベントキャラ「田中現三郎」に会える
     if (Math.random() < 0.005) {
       await this.tanakaEvent(p);
       return;
@@ -842,7 +842,7 @@ export class Game {
       { name: "猫の駅長", line: "「にゃーん」……気まぐれで去っていった" },
     ];
     const g = pick(guests);
-    await this.say(`${nm}は${st.name}のゲストマスで「${g.name}」に会った。${g.line}`, 2000);
+    await this.say(`${nm}は${st.name}のゲスト駅で「${g.name}」に会った。${g.line}`, 2000);
     const r = Math.random();
     if (r < 0.4) {
       const m = Math.round(rint(3000, 20000) / 100) * 100;

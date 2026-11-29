@@ -43,7 +43,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   fig2: { id: "fig2", name: "怪獣フィギュア", price: 10000, kind: "figure", desc: "" },
   fig3: { id: "fig3", name: "魔法少女フィギュア", price: 10000, kind: "figure", desc: "" },
   rand100: { id: "rand100", name: "ランダム100駅ゲットカード", price: 0, kind: "gain", desc: "使用するとランダムな100駅を獲得する最強アイテム(田中現三郎からのみ入手)" },
-  // アイテムマス(カード売場)でランダムに売られる食べ物・ドリンク
+  // アイテム駅(カード売場)でランダムに売られる食べ物・ドリンク
   onigiri: { id: "onigiri", name: "おにぎり", price: 1000, kind: "heal", power: 15, desc: "使用すると体力+15" },
   pan: { id: "pan", name: "パン", price: 2500, kind: "heal", power: 30, desc: "使用すると体力+30" },
   energy: { id: "energy", name: "エナジードリンク", price: 5000, kind: "boost", desc: "使用すると3ターンの間サイコロ+2" },
