@@ -445,11 +445,7 @@ export const TYPE_INFO: Record<StationType, { name: string; color: string; desc:
   unmanned: { name: "無人駅", color: "#6b7280", desc: "移動力が低下する" },
   event: { name: "イベント駅", color: "#0d9488", desc: "出来事が起こる" },
   eventmasu: { name: "イベントマス", color: "#ff6d00", desc: "出来事が起こる。0.5%で田中現三郎に会える" },
-<<<<<<< HEAD
   guest: { name: "ゲストマス", color: "#a855f7", desc: "ゲストが現れる。0.5%で田中現三郎に会える" },
-=======
-  guest: { name: "ゲストマス", color: "#a855f7", desc: "ゲストが現れてプレゼントをくれる" },
->>>>>>> origin/main
 };
 
 // 地域の中心 (天候ラベル用)
