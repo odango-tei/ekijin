@@ -30,7 +30,7 @@ function Choice<T extends string | number>({
 }
 
 export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void }) {
-  const [mode, setMode] = useState<"solo" | "hotseat">("solo");
+  const [mode, setMode] = useState<"solo" | "hotseat" | "solo32">("solo");
   const [rounds, setRounds] = useState(15);
   const [minutes, setMinutes] = useState(0);
   const [speed, setSpeed] = useState(1);
@@ -76,6 +76,7 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
                 options={[
                   { v: "solo", label: "人間1人 と CPU3人" },
                   { v: "hotseat", label: "4人交代制" },
+                  { v: "solo32", label: "人間1人 と CPU31人(32人対戦)" },
                 ]}
               />
             </div>
@@ -132,7 +133,7 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
               {PLAYER_STYLES.map((p, i) => (
                 <span key={p.colorName} className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 font-bold">
                   <span className="inline-block h-3 w-3 rounded-full" style={{ background: p.color }} />
-                  {mode === "solo" ? (i === 0 ? "あなた" : `CPU${i}`) : `P${i + 1}`}
+                  {mode === "hotseat" ? `P${i + 1}` : i === 0 ? "あなた" : `CPU${i}`}
                 </span>
               ))}
             </div>
