@@ -49,8 +49,7 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
           <p className="mt-1 text-xl font-bold text-sky-200">陣取り駅ものがたり</p>
           <p className="mt-4 text-sm leading-7 text-slate-200">
             日本全国の鉄道路線網を舞台にした、4人対戦の陣取りすごろく。サイコロで駅を進み、通過した駅と停止した駅を自分の色に塗っていく。
-            1手番=1日。開始する季節を選ぶと、その月から1日ずつ進む(6月開始なら梅雨で雨が多い。冬の北海道・東北は雪)。
-            規定ラウンドまたは制限時間の終了時に、最も多くの駅を塗っていた人が勝利する。
+            1手番=1日で、開始月から1日ずつ進む。規定ラウンドまたは制限時間の終了時に、最も多くの駅を塗っていた人が勝利する。
           </p>
           <div className="mt-5 rounded-2xl bg-white/10 p-4 text-sm leading-7 text-slate-100">
             <div className="mb-1 font-bold text-sky-200">遊び方</div>
@@ -85,9 +84,8 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
               <Choice
                 value={startMonth}
                 onChange={setStartMonth}
-                options={SEASONS.map((sn) => ({ v: sn.m, label: `${sn.name}(${sn.m}月~)　※6月は梅雨で雨が多い(北海道除く)、冬は北国で雪` }))}
+                options={SEASONS.map((sn) => ({ v: sn.m, label: `${sn.name}(${sn.m}月〜)` }))}
               />
-              <div className="mt-1 text-xs text-slate-500">サイコロ1回=1日。季節に応じて天候が変わる(梅雨・台風・雪)。</div>
             </div>
             <div>
               <div className="mb-2 text-sm font-bold">規定ラウンド数</div>
