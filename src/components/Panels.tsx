@@ -1,5 +1,5 @@
 import { LN, PREFS, ST } from "../data/stations";
-import { WEATHER_NAMES, yen, type Game, type Player } from "../game/engine";
+import { WEATHER_NAMES, fmtDate, seasonOfMonth, yen, type Game, type Player } from "../game/engine";
 import { ITEMS, MAX_ITEMS, type ItemId } from "../game/items";
 
 const WEATHER_STYLE = [
@@ -7,6 +7,7 @@ const WEATHER_STYLE = [
   "bg-slate-200 text-slate-700 border-slate-300",
   "bg-sky-200 text-sky-900 border-sky-400",
   "bg-indigo-300 text-indigo-950 border-indigo-500",
+  "bg-sky-50 text-sky-900 border-sky-300", // 雪
 ];
 
 export function fmtTime(sec: number): string {
@@ -27,7 +28,10 @@ export function HeaderBar({ game, onExit }: { game: Game; v: number; onExit: () 
     <div className="flex items-center justify-between gap-2 bg-slate-800 px-3 py-2 text-white">
       <div>
         <div className="text-sm font-bold">
-          第 {Math.min(s.round, s.maxRounds)} / {s.maxRounds} ラウンド
+          {fmtDate(s.day, game.cfg.startMonth ?? 6)}（{seasonOfMonth(game.currentMonth())}）
+        </div>
+        <div className="text-[11px] text-slate-300">
+          第 {Math.min(s.round, s.maxRounds)} / {s.maxRounds} ラウンド(1手番=1日)
         </div>
         <div className="text-[11px] text-slate-300">
           {s.timeLeft !== null ? (
