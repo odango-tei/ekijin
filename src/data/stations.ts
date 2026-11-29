@@ -1,21 +1,64 @@
 import { RAW_LINES, RAW_LINKS } from "./lines";
 import { CARD_IDS, type ItemId } from "../game/items";
 
-export type Pref = "G" | "N" | "K" | "S" | "T" | "C" | "I";
-export type StationType = "labor" | "item" | "tourism" | "unmanned" | "event" | "eventmasu";
+export type Pref = string; // JIS X 0401 県コード "01".."47"
+export type StationType = "labor" | "item" | "tourism" | "unmanned" | "event" | "eventmasu" | "guest";
 export type Zone = "core" | "suburb" | "remote";
 
-// 偏西風で雲が流れる順序 (西から東)
+// 偏西風で雲が流れる順序 (西から東)。全国47都道府県。
 export const PREFS: { id: Pref; name: string }[] = [
-  { id: "G", name: "群馬県" },
-  { id: "N", name: "神奈川県" },
-  { id: "K", name: "東京都" },
-  { id: "S", name: "埼玉県" },
-  { id: "T", name: "栃木県" },
-  { id: "C", name: "千葉県" },
-  { id: "I", name: "茨城県" },
+  { id: "47", name: "沖縄県" },
+  { id: "42", name: "長崎県" },
+  { id: "41", name: "佐賀県" },
+  { id: "46", name: "鹿児島県" },
+  { id: "40", name: "福岡県" },
+  { id: "43", name: "熊本県" },
+  { id: "45", name: "宮崎県" },
+  { id: "44", name: "大分県" },
+  { id: "35", name: "山口県" },
+  { id: "32", name: "島根県" },
+  { id: "34", name: "広島県" },
+  { id: "38", name: "愛媛県" },
+  { id: "39", name: "高知県" },
+  { id: "31", name: "鳥取県" },
+  { id: "33", name: "岡山県" },
+  { id: "37", name: "香川県" },
+  { id: "36", name: "徳島県" },
+  { id: "28", name: "兵庫県" },
+  { id: "30", name: "和歌山県" },
+  { id: "27", name: "大阪府" },
+  { id: "26", name: "京都府" },
+  { id: "29", name: "奈良県" },
+  { id: "25", name: "滋賀県" },
+  { id: "18", name: "福井県" },
+  { id: "24", name: "三重県" },
+  { id: "17", name: "石川県" },
+  { id: "21", name: "岐阜県" },
+  { id: "23", name: "愛知県" },
+  { id: "16", name: "富山県" },
+  { id: "20", name: "長野県" },
+  { id: "22", name: "静岡県" },
+  { id: "19", name: "山梨県" },
+  { id: "15", name: "新潟県" },
+  { id: "10", name: "群馬県" },
+  { id: "11", name: "埼玉県" },
+  { id: "14", name: "神奈川県" },
+  { id: "13", name: "東京都" },
+  { id: "09", name: "栃木県" },
+  { id: "12", name: "千葉県" },
+  { id: "06", name: "山形県" },
+  { id: "07", name: "福島県" },
+  { id: "08", name: "茨城県" },
+  { id: "05", name: "秋田県" },
+  { id: "02", name: "青森県" },
+  { id: "04", name: "宮城県" },
+  { id: "03", name: "岩手県" },
+  { id: "01", name: "北海道" },
 ];
-export const PREF_INDEX: Record<Pref, number> = { G: 0, N: 1, K: 2, S: 3, T: 4, C: 5, I: 6 };
+export const PREF_INDEX: Record<Pref, number> = { "47": 0, "42": 1, "41": 2, "46": 3, "40": 4, "43": 5, "45": 6, "44": 7, "35": 8, "32": 9, "34": 10, "38": 11, "39": 12, "31": 13, "33": 14, "37": 15, "36": 16, "28": 17, "30": 18, "27": 19, "26": 20, "29": 21, "25": 22, "18": 23, "24": 24, "17": 25, "21": 26, "23": 27, "16": 28, "20": 29, "22": 30, "19": 31, "15": 32, "10": 33, "11": 34, "14": 35, "13": 36, "09": 37, "12": 38, "06": 39, "07": 40, "08": 41, "05": 42, "02": 43, "04": 44, "03": 45, "01": 46 };
+
+// 関東7都県(固定駅設定・無人駅リスト等の対象)
+export const KANTO: Set<Pref> = new Set(["08", "09", "10", "11", "12", "13", "14"]);
 
 export interface Station {
   id: number;
@@ -63,10 +106,10 @@ export interface EdgeDef {
   pts: [number, number][];
 }
 
-const LON0 = 138.9;
-const LAT0 = 36.88;
+const LON0 = 127.2522; // 南西端の経度
+const LAT0 = 45.8170; // 北端の緯度
 const UNIT = 12; // 1km = 12 単位
-const COSLAT = Math.cos((36 * Math.PI) / 180);
+const COSLAT = 0.811011; // cos(中緯度)
 
 export function project(lat: number, lon: number): [number, number] {
   return [(lon - LON0) * 111.2 * COSLAT * UNIT, (LAT0 - lat) * 111.2 * UNIT];
@@ -82,7 +125,7 @@ export function haversine(lat1: number, lon1: number, lat2: number, lon2: number
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-export const WORLD = { w: (140.85 - LON0) * 111.2 * COSLAT * UNIT, h: (LAT0 - 34.85) * 111.2 * UNIT };
+export const WORLD = { w: 20286, h: 26720 };
 
 // ---- 乱数 ----
 function hashStr(s: string): number {
@@ -186,7 +229,7 @@ const UNMANNED = new Set([
   // 五日市線
   "熊川", "武蔵引田", "武蔵増戸",
   // 相模線・茅ヶ崎線
-  "門沢橋", "社家", "入谷（神奈川）", "相武台下", "下溝", "番田", "上溝", "宮山", "倉見",
+  "門沢橋", "社家", "入谷", "相武台下", "下溝", "番田", "上溝", "宮山", "倉見",
   // 東武伊勢崎線
   "鷲宮", "花崎", "南羽生",
   // 横須賀線
@@ -197,12 +240,13 @@ const UNMANNED = new Set([
   "祇園", "横田", "東清川", "馬来田", "下郡", "小櫃", "上総久保", "上総中野", "上総松丘", "上総亀山",
 ]);
 
-const AIRPORTS = new Set([
-  "羽田空港第3ターミナル",
-  "羽田空港第1・第2ターミナル",
-  "成田空港",
-  "空港第2ビル",
-]);
+// 「入谷」は神奈川県の駅のみ無人
+const UNMANNED_PREF: Record<string, Pref> = { 入谷: "14" };
+
+// 空港駅判定(全国): 駅名に「空港」を含み、バス停等の「空港通り」は除く
+function isAirportName(name: string): boolean {
+  return name.includes("空港") && name !== "空港通り";
+}
 
 // ---- 構築 ----
 export const ST: Station[] = [];
@@ -360,22 +404,25 @@ const TOKYO = ST[STATION_BY_NAME.get("東京")!];
 for (const s of ST) {
   const d = haversine(s.lat, s.lon, TOKYO.lat, TOKYO.lon);
   s.zone = d < 10 ? "core" : d < 35 ? "suburb" : "remote";
-  s.airport = AIRPORTS.has(s.name);
+  s.airport = isAirportName(s.name);
   const realLines = s.lines.filter((l) => !LN[l].transfer);
   s.underground = realLines.length > 0 && realLines.every((l) => LN[l].underground);
   const rng = mulberry32(hashStr(s.name));
   let type: StationType;
   const hub = realLines.length >= 2;
-  if (TOURISM[s.name]) type = "tourism";
-  else if (FIXED[s.name]) type = FIXED[s.name];
+  // 同名駅の県違いは「駅名（県名）」に改名済みなので、基本名で引く
+  const base = s.name.replace(/（[^）]*）$/, "");
+  const kanto = KANTO.has(s.pref);
+  if (kanto && TOURISM[base]) type = "tourism";
+  else if (kanto && FIXED[base]) type = FIXED[base];
   // 無人駅は「実際に無人の駅」だけ。有人駅を無人駅にしない
-  else if (UNMANNED.has(s.name) && !hub && s.zone !== "core") type = "unmanned";
+  else if (kanto && UNMANNED.has(base) && (!UNMANNED_PREF[base] || UNMANNED_PREF[base] === s.pref) && !hub && s.zone !== "core") type = "unmanned";
   else {
     const r = rng();
-    // アイテムマスは減らし、イベントマスを新設する
-    if (s.zone === "core") type = r < 0.48 ? "labor" : r < 0.58 ? "item" : r < 0.68 ? "eventmasu" : "event";
-    else if (s.zone === "suburb") type = r < 0.45 ? "labor" : r < 0.55 ? "item" : r < 0.63 ? "eventmasu" : "event";
-    else type = r < 0.3 ? "labor" : r < 0.35 ? "item" : r < 0.43 ? "eventmasu" : "event";
+    // アイテムマスは減らし、イベントマスとゲストマスを設ける
+    if (s.zone === "core") type = r < 0.48 ? "labor" : r < 0.58 ? "item" : r < 0.68 ? "eventmasu" : r < 0.74 ? "guest" : "event";
+    else if (s.zone === "suburb") type = r < 0.45 ? "labor" : r < 0.55 ? "item" : r < 0.63 ? "eventmasu" : r < 0.69 ? "guest" : "event";
+    else type = r < 0.3 ? "labor" : r < 0.35 ? "item" : r < 0.43 ? "eventmasu" : r < 0.49 ? "guest" : "event";
   }
   s.type = type;
   if (type === "item") {
@@ -398,6 +445,7 @@ export const TYPE_INFO: Record<StationType, { name: string; color: string; desc:
   unmanned: { name: "無人駅", color: "#6b7280", desc: "移動力が低下する" },
   event: { name: "イベント駅", color: "#0d9488", desc: "出来事が起こる" },
   eventmasu: { name: "イベントマス", color: "#ff6d00", desc: "出来事が起こる。0.5%で田中現三郎に会える" },
+  guest: { name: "ゲストマス", color: "#a855f7", desc: "ゲストが現れてプレゼントをくれる" },
 };
 
 // 地域の中心 (天候ラベル用)
@@ -427,6 +475,18 @@ export function stationCode(lineId: number, stationId: number): string {
   const idx = l.stations.indexOf(stationId);
   if (idx < 0) return l.code;
   return l.code + String(idx + 1).padStart(2, "0");
+}
+
+// 駅名からIDを引く。同名駅が複数県にある場合は「駅名（県名）」に改名済みなので、
+// 完全一致 -> 関東の基本名一致 -> 基本名一致 の順で探す
+export function stationByName(name: string): number {
+  const base = name.replace(/（[^）]*）$/, "");
+  const c =
+    ST.find((x) => x.name === name) ??
+    ST.find((x) => KANTO.has(x.pref) && x.name.replace(/（[^）]*）$/, "") === base) ??
+    ST.find((x) => x.name.replace(/（[^）]*）$/, "") === base);
+  if (c === undefined) throw new Error("駅が見つからない: " + name);
+  return c.id;
 }
 
 export function kmBetween(a: number, b: number): number {
