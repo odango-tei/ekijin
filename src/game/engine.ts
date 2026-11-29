@@ -15,7 +15,7 @@ import { TANAKA_IMAGE } from "../data/tanaka";
 export type Weather = 0 | 1 | 2 | 3 | 4; // 0晴 1曇 2雨 3大雨 4雪
 export const WEATHER_NAMES = ["晴れ", "曇り", "雨", "大雨", "雪"];
 
-// 季節 (開始月). 1日=1手番で進むカレンダー
+// 季節 (開始月). 1日=1周(全員が1手ずつ)で進むカレンダー
 export const SEASONS = [
   { m: 3, name: "春" },
   { m: 6, name: "夏" },
@@ -155,7 +155,7 @@ export interface GameState {
   timeUp: boolean;
   speed: number;
   windCount: number;
-  day: number; // 0から始まる経過日数(1手番=1日)
+  day: number; // 0から始まる経過日数(1周=1日)
 }
 
 class Dead extends Error {}
@@ -404,12 +404,13 @@ export class Game {
       for (;;) {
         const p = this.s.players[this.s.current];
         await this.turn(p);
-        this.s.day++; // 1手番=1日
         this.emit();
         if (this.s.timeUp) break;
         this.s.current = (this.s.current + 1) % this.s.players.length;
         if (this.s.current === 0) {
           await this.endRound();
+          this.s.day++; // 1周(全員が1手ずつ)=1日
+          this.emit();
           if (this.s.round > this.s.maxRounds) break;
         }
       }

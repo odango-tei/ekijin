@@ -1,12 +1,16 @@
 @import "tailwindcss";
 
 html,
-body,
+body {
+  height: 100%;
+  margin: 0;
+  overflow-x: clip; // 横に伸びすぎないように(clipなら縦スクロールを妨げない)
+  max-width: 100vw;
+}
+
 #root {
   height: 100%;
   margin: 0;
-  overflow-x: hidden; // 横に伸びすぎないように
-  max-width: 100vw;
 }
 
 body {
