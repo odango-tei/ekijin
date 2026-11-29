@@ -570,6 +570,8 @@ export class Game {
     p.prev = -1;
     s.moveLeft = left;
     this.emit();
+    // いちいち1駅ずつアニメーションせず、経路を決めてから一気にワープする
+    const path: number[] = [];
     while (left > 0) {
       const opts = this.nextOptions(p.pos, p.prev, p.ride);
       if (opts.length === 0) {
@@ -602,13 +604,17 @@ export class Game {
       p.prev = p.pos;
       p.pos = chosen.to;
       p.arrLine = chosen.lines.includes(p.arrLine) && !LN[p.arrLine].transfer && !LN[p.arrLine].paid ? p.arrLine : chosen.line;
-      this.paint(p, p.pos);
+      path.push(chosen.to);
       left--;
       s.moveLeft = left;
-      this.focus(p.pos);
-      this.emit();
-      await this.sleep(320);
     }
+    // 通過した駅をまとめて塗って、最後の駅まで一気にワープ
+    for (const id of path) this.paint(p, id);
+    s.moveLeft = null;
+    if (path.length) this.log(`${p.name}は${path.length}駅進んで${ST[p.pos].name}へワープした。`);
+    this.focus(p.pos);
+    this.emit();
+    await this.sleep(400);
   }
 
   async showSign(p: Player, withEffect: boolean) {
