@@ -10,7 +10,7 @@ interface Props {
 }
 
 // 天候ごとの陸地ティント
-const WEATHER_TINT = ["#f2eddb", "#dfe0dc", "#c4d1df", "#9cadc2"];
+const WEATHER_TINT = ["#f2eddb", "#dfe0dc", "#c4d1df", "#9cadc2", "#eef4fb"]; // 雪は白青
 const ZONE_NAMES = { core: "都心", suburb: "郊外", remote: "遠隔地" };
 
 interface View {
@@ -197,7 +197,7 @@ export default function MapView({ game, v, children }: Props) {
           width={WORLD.w + 200}
           height={WORLD.h + 200}
           clipPath={`url(#cp-${pf.id})`}
-          fill={w[i] === 3 ? "url(#rain3)" : "url(#rain2)"}
+          fill={w[i] === 4 ? "url(#snow)" : w[i] === 3 ? "url(#rain3)" : "url(#rain2)"}
         />
       ) : null,
     );
@@ -378,6 +378,12 @@ export default function MapView({ game, v, children }: Props) {
             <line x1="5" y1="0" x2="5" y2="16" stroke="#243f6b" strokeWidth="1.8" opacity="0.8" />
             <line x1="18" y1="18" x2="18" y2="34" stroke="#243f6b" strokeWidth="1.8" opacity="0.8" />
             <animateTransform attributeName="patternTransform" type="translate" from="0 0" to="0 40" dur="0.4s" repeatCount="indefinite" additive="sum" />
+          </pattern>
+          <pattern id="snow" width="34" height="46" patternUnits="userSpaceOnUse">
+            <circle cx="8" cy="10" r="2.2" fill="#ffffff" opacity="0.9" />
+            <circle cx="24" cy="30" r="1.8" fill="#ffffff" opacity="0.85" />
+            <circle cx="16" cy="40" r="1.4" fill="#ffffff" opacity="0.8" />
+            <animateTransform attributeName="patternTransform" type="translate" from="0 0" to="3 46" dur="1.6s" repeatCount="indefinite" />
           </pattern>
         </defs>
         <rect x={-400} y={-400} width={WORLD.w + 800} height={WORLD.h + 800} fill="#b7d8e8" />

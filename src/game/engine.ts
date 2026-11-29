@@ -12,8 +12,62 @@ import {
 import { CARD_IDS, FIGURE_IDS, ITEMS, MAX_ITEMS, type ItemId } from "./items";
 import { TANAKA_IMAGE } from "../data/tanaka";
 
-export type Weather = 0 | 1 | 2 | 3;
-export const WEATHER_NAMES = ["晴れ", "曇り", "雨", "大雨"];
+export type Weather = 0 | 1 | 2 | 3 | 4; // 0晴 1曇 2雨 3大雨 4雪
+export const WEATHER_NAMES = ["晴れ", "曇り", "雨", "大雨", "雪"];
+
+// 季節 (開始月). 1日=1手番で進むカレンダー
+export const SEASONS = [
+  { m: 3, name: "春" },
+  { m: 6, name: "夏" },
+  { m: 9, name: "秋" },
+  { m: 12, name: "冬" },
+] as const;
+export function seasonOfMonth(m: number): string {
+  if (m >= 3 && m <= 5) return "春";
+  if (m >= 6 && m <= 8) return "夏";
+  if (m >= 9 && m <= 11) return "秋";
+  return "冬";
+}
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+export const START_YEAR = 2026;
+export function dateOf(day: number, startMonth: number): Date {
+  return new Date(START_YEAR, startMonth - 1, 1 + day);
+}
+export function fmtDate(day: number, startMonth: number): string {
+  const d = dateOf(day, startMonth);
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日(${WEEKDAYS[d.getDay()]})`;
+}
+
+// 雪が降る地域(冬の北海道・東北・北陸・信越)
+const SNOW_PREFS = new Set(["01", "02", "03", "04", "05", "06", "07", "15", "16", "17", "18", "20"]);
+function snowAllowed(pref: Pref, month: number): boolean {
+  return (month === 12 || month === 1 || month === 2) && SNOW_PREFS.has(pref);
+}
+
+// 月と地域に応じた天候サンプリング(実際の季節要素: 6月の梅雨は北海道を除く、冬の北国は雪、8-9月は台風)
+export function sampleWeather(month: number, pref: Pref): Weather {
+  const r = Math.random();
+  if (month === 6 && pref !== "01") {
+    // 梅雨: 北海道以外は雨が多い
+    return (r < 0.1 ? 0 : r < 0.4 ? 1 : r < 0.8 ? 2 : 3) as Weather;
+  }
+  if (month === 8 || month === 9) {
+    // 台風シーズン: 大雨が増える
+    return (r < 0.3 ? 0 : r < 0.5 ? 1 : r < 0.75 ? 2 : 3) as Weather;
+  }
+  if (month === 12 || month === 1 || month === 2) {
+    if (snowAllowed(pref, month)) {
+      return (r < 0.15 ? 0 : r < 0.3 ? 1 : r < 0.55 ? 4 : r < 0.8 ? 2 : 3) as Weather;
+    }
+    return (r < 0.45 ? 0 : r < 0.75 ? 1 : r < 0.9 ? 2 : 3) as Weather;
+  }
+  if (month === 7) {
+    // 真夏: 晴れが多い
+    return (r < 0.55 ? 0 : r < 0.75 ? 1 : r < 0.9 ? 2 : 3) as Weather;
+  }
+  // 春(3-5月)・秋(10-11月)
+  return (r < 0.45 ? 0 : r < 0.7 ? 1 : r < 0.9 ? 2 : 3) as Weather;
+}
 
 export const PLAYER_STYLES = [
   { colorName: "赤", color: "#e53935", text: "#ffffff" },
@@ -66,6 +120,7 @@ export interface GameConfig {
   rounds: number;
   minutes: number;
   speed: number;
+  startMonth?: number; // 開始する月(季節)。デフォルト6月(夏・梅雨)
 }
 
 export interface GameState {
@@ -90,6 +145,7 @@ export interface GameState {
   timeUp: boolean;
   speed: number;
   windCount: number;
+  day: number; // 0から始まる経過日数(1手番=1日)
 }
 
 class Dead extends Error {}
@@ -147,12 +203,8 @@ export class Game {
     }));
     const owner = new Array(ST.length).fill(-1);
     players.forEach((p) => (owner[p.pos] = p.id));
-    const weather: Weather[] = PREFS.map(() => {
-      const r = Math.random();
-      return (r < 0.4 ? 0 : r < 0.6 ? 1 : r < 0.85 ? 2 : 3) as Weather;
-    });
-    weather[0] = 2;
-    weather[1] = 1;
+    const startMonth = cfg.startMonth ?? 6;
+    const weather: Weather[] = PREFS.map((pf) => sampleWeather(startMonth, pf.id));
     this.s = {
       v: 0,
       phase: "playing",
@@ -175,6 +227,7 @@ export class Game {
       timeUp: false,
       speed: cfg.speed,
       windCount: 0,
+      day: 0,
     };
   }
 
@@ -259,6 +312,10 @@ export class Game {
     return this.s.weather[PREF_INDEX[pref]];
   }
 
+  currentMonth(): number {
+    return dateOf(this.s.day, this.cfg.startMonth ?? 6).getMonth() + 1;
+  }
+
   stationWeather(id: number): Weather {
     return this.prefWeather(ST[id].pref);
   }
@@ -326,6 +383,8 @@ export class Game {
       for (;;) {
         const p = this.s.players[this.s.current];
         await this.turn(p);
+        this.s.day++; // 1手番=1日
+        this.emit();
         if (this.s.timeUp) break;
         this.s.current = (this.s.current + 1) % this.s.players.length;
         if (this.s.current === 0) {
@@ -359,20 +418,24 @@ export class Game {
     this.s.round++;
     this.emit();
     if (this.s.round <= this.s.maxRounds) {
-      await this.say(`第${this.s.round}ラウンド開始。偏西風で雨雲が東へ移動した。`, 1200);
+      await this.say(`第${this.s.round}ラウンド開始（${fmtDate(this.s.day, this.cfg.startMonth ?? 6)}）。偏西風で雲が東へ移動した。`, 1400);
     }
   }
 
   windStep() {
     const w = this.s.weather;
+    const month = this.currentMonth();
     const nw: Weather[] = new Array(w.length) as Weather[];
-    const r = Math.random();
-    nw[0] = (r < 0.4 ? 0 : r < 0.6 ? 1 : r < 0.85 ? 2 : 3) as Weather;
+    nw[0] = sampleWeather(month, PREFS[0].id);
     for (let i = 1; i < w.length; i++) {
       let v: number = w[i - 1];
       const q = Math.random();
       if (q < 0.2) v = Math.max(0, v - 1);
-      else if (q > 0.9) v = Math.min(3, v + 1);
+      else if (q > 0.9) v = Math.min(4, v + 1);
+      // 季節に合わない天候(雪など)は補正する
+      if (v === 4 && !snowAllowed(PREFS[i].id, month)) v = 3;
+      if (Math.random() < 0.25) v = sampleWeather(month, PREFS[i].id); // 季節の天候を取り入れる
+      if (v === 4 && !snowAllowed(PREFS[i].id, month)) v = 3;
       nw[i] = v as Weather;
     }
     this.s.weather = nw;
@@ -464,9 +527,9 @@ export class Game {
       notes.push("エナジードリンクで+2");
     }
     const here = ST[p.pos];
-    if (this.stationWeather(p.pos) === 3 && !here.underground && total > 6) {
+    if (this.stationWeather(p.pos) >= 3 && !here.underground && total > 6) {
       total = 6;
-      notes.push("大雨で移動制限(最大6)");
+      notes.push(`${WEATHER_NAMES[this.stationWeather(p.pos)]}で移動制限(最大6)`);
     }
     this.log(`${p.name}のサイコロ: ${values.join("+")} = ${values.reduce((a, b) => a + b, 0)}${notes.length ? "(" + notes.join("、") + ")" : ""}`);
     s.msg = `${total}駅進む${notes.length ? "(" + notes.join("、") + ")" : ""}`;
@@ -547,7 +610,7 @@ export class Game {
     s.moveLeft = null;
     const w = this.stationWeather(p.pos);
     if (!ST[p.pos].underground && w >= 2) {
-      const loss = w === 3 ? 5 : 2;
+      const loss = w >= 3 ? 5 : 2;
       p.stamina = Math.max(0, p.stamina - loss);
       this.log(`${p.name}は${WEATHER_NAMES[w]}の中で体力が${loss}減った。`);
     }

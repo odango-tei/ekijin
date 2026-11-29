@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { GameConfig } from "../game/engine";
-import { PLAYER_STYLES } from "../game/engine";
+import { PLAYER_STYLES, SEASONS } from "../game/engine";
 import { ST, LN } from "../data/stations";
 
 function Choice<T extends string | number>({
@@ -34,6 +34,7 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
   const [rounds, setRounds] = useState(15);
   const [minutes, setMinutes] = useState(0);
   const [speed, setSpeed] = useState(1);
+  const [startMonth, setStartMonth] = useState<number>(6); // 開始する季節(デフォルト夏=6月)
 
   return (
     <div className="min-h-full overflow-y-auto bg-gradient-to-br from-slate-900 via-slate-800 to-sky-900 px-4 py-8 text-white">
@@ -44,10 +45,11 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
               <span key={p.colorName} className="h-2 w-12 rounded-full" style={{ background: p.color }} />
             ))}
           </div>
-          <h1 className="text-4xl font-black leading-tight tracking-wide sm:text-5xl">関東鉄道すごろく</h1>
+          <h1 className="text-4xl font-black leading-tight tracking-wide sm:text-5xl">日本鉄道すごろく</h1>
           <p className="mt-1 text-xl font-bold text-sky-200">陣取り駅ものがたり</p>
           <p className="mt-4 text-sm leading-7 text-slate-200">
-            関東の鉄道路線網を舞台にした、4人対戦の陣取りすごろく。サイコロで駅を進み、通過した駅と停止した駅を自分の色に塗っていく。
+            日本全国の鉄道路線網を舞台にした、4人対戦の陣取りすごろく。サイコロで駅を進み、通過した駅と停止した駅を自分の色に塗っていく。
+            1手番=1日。開始する季節を選ぶと、その月から1日ずつ進む(6月開始なら梅雨で雨が多い。冬の北海道・東北は雪)。
             規定ラウンドまたは制限時間の終了時に、最も多くの駅を塗っていた人が勝利する。
           </p>
           <div className="mt-5 rounded-2xl bg-white/10 p-4 text-sm leading-7 text-slate-100">
@@ -61,7 +63,7 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
             </ul>
           </div>
           <div className="mt-3 text-xs text-slate-300">
-            収録: {ST.length}駅 / {LN.filter((l) => !l.transfer).length}路線(東京メトロ・都営・JR・私鉄各線)
+            収録: 全国 {ST.length}駅 / {LN.filter((l) => !l.transfer).length}路線(JR・私鉄・地下鉄・新幹線)
           </div>
         </div>
 
@@ -77,6 +79,15 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
                   { v: "hotseat", label: "4人交代制" },
                 ]}
               />
+            </div>
+            <div>
+              <div className="mb-2 text-sm font-bold">開始する季節(開始月)</div>
+              <Choice
+                value={startMonth}
+                onChange={setStartMonth}
+                options={SEASONS.map((sn) => ({ v: sn.m, label: `${sn.name}(${sn.m}月~)　※6月は梅雨で雨が多い(北海道除く)、冬は北国で雪` }))}
+              />
+              <div className="mt-1 text-xs text-slate-500">サイコロ1回=1日。季節に応じて天候が変わる(梅雨・台風・雪)。</div>
             </div>
             <div>
               <div className="mb-2 text-sm font-bold">規定ラウンド数</div>
@@ -126,7 +137,7 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
               ))}
             </div>
             <button
-              onClick={() => onStart({ mode, rounds, minutes, speed })}
+              onClick={() => onStart({ mode, rounds, minutes, speed, startMonth })}
               className="w-full rounded-xl bg-sky-600 py-3.5 text-lg font-black text-white shadow-lg transition hover:bg-sky-500 active:scale-[0.99]"
             >
               ゲームを始める
