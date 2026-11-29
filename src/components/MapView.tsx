@@ -36,7 +36,7 @@ export default function MapView({ game, v, children }: Props) {
   const movedRef = useRef(false);
   // ズーム倍率の範囲。kが大きいほど広い範囲が見える(ズームアウト)。
   // 固定上限だと画面サイズによっては全体が見えないので、全関東が収まる値を動的に使う
-  const MIN_K = 0.15;
+  const MIN_K = 0.03; // かなり寄れるまでズームイン可能
   const fitK = Math.max(WORLD.w / size.w, WORLD.h / size.h) * 1.08;
   const maxKRef = useRef(8);
   maxKRef.current = fitK;
@@ -95,8 +95,8 @@ export default function MapView({ game, v, children }: Props) {
       const my = e.clientY - rect.top - rect.height / 2;
       const cur = viewRef.current;
       // deltaYを制限しないとトラックパッドの慣性で一気に最大/最小まで飛ぶ
-      const dy = Math.max(-240, Math.min(240, e.deltaY));
-      const nk = clampK(cur.k * Math.pow(1.0022, dy));
+      const dy = Math.max(-360, Math.min(360, e.deltaY));
+      const nk = clampK(cur.k * Math.pow(1.0055, dy));
       const wx = cur.cx + mx * cur.k;
       const wy = cur.cy + my * cur.k;
       setView({ cx: wx - mx * nk, cy: wy - my * nk, k: nk });
@@ -105,29 +105,55 @@ export default function MapView({ game, v, children }: Props) {
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ d0: number; k0: number } | null>(null);
+
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     cancelAnim();
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     movedRef.current = false;
-    let lx = e.clientX;
-    let ly = e.clientY;
+    if (pointersRef.current.size === 2) {
+      // 2本指: ピンチズーム開始
+      const [a, b] = [...pointersRef.current.values()];
+      pinchRef.current = { d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), k0: viewRef.current.k };
+    }
     const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - lx;
-      const dy = ev.clientY - ly;
-      if (Math.abs(dx) + Math.abs(dy) > 0) {
-        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 5) movedRef.current = true;
-        lx = ev.clientX;
-        ly = ev.clientY;
-        if (movedRef.current) {
-          const cur = viewRef.current;
-          setView({ cx: cur.cx - dx * cur.k, cy: cur.cy - dy * cur.k, k: cur.k });
-        }
+      if (!pointersRef.current.has(ev.pointerId)) return;
+      pointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 5) movedRef.current = true;
+      const pinch = pinchRef.current;
+      if (pinch && pointersRef.current.size === 2) {
+        // ピンチ: 指を広げるとズームイン(k減少)、閉じるとズームアウト
+        const [a, b] = [...pointersRef.current.values()];
+        const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        const rect = boxRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const mx = (a.x + b.x) / 2 - rect.left - rect.width / 2;
+        const my = (a.y + b.y) / 2 - rect.top - rect.height / 2;
+        const cur = viewRef.current;
+        const nk = clampK(pinch.k0 * (pinch.d0 / d));
+        const wx = cur.cx + mx * cur.k;
+        const wy = cur.cy + my * cur.k;
+        setView({ cx: wx - mx * nk, cy: wy - my * nk, k: nk });
+        return;
+      }
+      if (pointersRef.current.size === 1 && movedRef.current) {
+        const prev = pointersRef.current.get(ev.pointerId)!;
+        const dx = ev.clientX - prev.x;
+        const dy = ev.clientY - prev.y;
+        const cur = viewRef.current;
+        setView({ cx: cur.cx - dx * cur.k, cy: cur.cy - dy * cur.k, k: cur.k });
       }
     };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
+    const up = (ev: PointerEvent) => {
+      pointersRef.current.delete(ev.pointerId);
+      if (pointersRef.current.size < 2) pinchRef.current = null;
+      if (pointersRef.current.size === 0) {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", up);
+      }
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -399,17 +425,20 @@ export default function MapView({ game, v, children }: Props) {
 
       {/* 操作ボタン */}
       <div className="absolute right-3 top-3 flex flex-col gap-1.5">
-        <button className="h-9 w-9 rounded-lg bg-white/90 text-lg font-bold shadow hover:bg-white" onClick={() => zoomBy(1 / 1.5)} aria-label="拡大">
+        <button className="h-9 w-9 rounded-lg bg-white/90 text-lg font-bold shadow hover:bg-white" onClick={() => zoomBy(1 / 2.2)} aria-label="拡大">
           +
         </button>
-        <button className="h-9 w-9 rounded-lg bg-white/90 text-lg font-bold shadow hover:bg-white" onClick={() => zoomBy(1.5)} aria-label="縮小">
+        <button className="h-9 w-9 rounded-lg bg-white/90 text-lg font-bold shadow hover:bg-white" onClick={() => zoomBy(2.2)} aria-label="縮小">
           -
         </button>
         <button
           className="rounded-lg bg-white/90 px-2 py-2 text-xs font-bold shadow hover:bg-white"
           onClick={() => {
-            const p = s.players[s.current];
-            flyTo(ST[p.pos].x, ST[p.pos].y);
+            // soloでは「あなた」の現在地へ(hotseatは手番の人)。ズームアウトしすぎていたら寄る
+            const p = game.cfg.mode === "solo" ? s.players[0] : s.players[s.current];
+            const st = ST[p.pos];
+            const cur = viewRef.current;
+            flyTo(st.x, st.y, Math.min(cur.k, 0.6));
           }}
         >
           現在地
