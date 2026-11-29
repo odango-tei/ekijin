@@ -466,12 +466,30 @@ export const PREF_CENTER: Record<Pref, [number, number]> = (() => {
   return out;
 })();
 
+// 駅名の照合用正規化: 「駅名（県名）」「駅名〈副駅名〉」などの括弧書きを除き、半角数字を全角に統一
+export function normName(x: string): string {
+  return x
+    .replace(/[（(][^）)]*[）)]/g, "")
+    .replace(/〈[^〉]*〉/g, "")
+    .replace(/[0-9]/g, (d) => "０１２３４５６７８９"[+d]);
+}
+
+const nosCache = new WeakMap<LineDef, Map<string, string>>();
+
 export function stationCode(lineId: number, stationId: number): string {
   const l = LN[lineId];
   if (!l.code) return "";
-  // 実際の駅ナンバリングが定義されていればそれを使う
-  const no = l.nos?.[ST[stationId].name];
-  if (no) return no;
+  // 実際の駅ナンバリングが定義されていればそれを使う(表記ゆれを吸収して照合)
+  if (l.nos) {
+    let m = nosCache.get(l);
+    if (!m) {
+      m = new Map<string, string>();
+      for (const [k, v] of Object.entries(l.nos)) m.set(normName(k), v);
+      nosCache.set(l, m);
+    }
+    const no = m.get(normName(ST[stationId].name));
+    if (no) return no;
+  }
   const idx = l.stations.indexOf(stationId);
   if (idx < 0) return l.code;
   return l.code + String(idx + 1).padStart(2, "0");
@@ -480,11 +498,11 @@ export function stationCode(lineId: number, stationId: number): string {
 // 駅名からIDを引く。同名駅が複数県にある場合は「駅名（県名）」に改名済みなので、
 // 完全一致 -> 関東の基本名一致 -> 基本名一致 の順で探す
 export function stationByName(name: string): number {
-  const base = name.replace(/（[^）]*）$/, "");
+  const base = normName(name);
   const c =
     ST.find((x) => x.name === name) ??
-    ST.find((x) => KANTO.has(x.pref) && x.name.replace(/（[^）]*）$/, "") === base) ??
-    ST.find((x) => x.name.replace(/（[^）]*）$/, "") === base);
+    ST.find((x) => KANTO.has(x.pref) && normName(x.name) === base) ??
+    ST.find((x) => normName(x.name) === base);
   if (c === undefined) throw new Error("駅が見つからない: " + name);
   return c.id;
 }
