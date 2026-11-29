@@ -30,8 +30,12 @@ function Choice<T extends string | number>({
 }
 
 export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void }) {
+<<<<<<< HEAD
   const [mode, setMode] = useState<"solo" | "hotseat">("solo");
   const [cpuCount, setCpuCount] = useState(3); // CPU1〜31人まで選択可
+=======
+  const [mode, setMode] = useState<"solo" | "hotseat" | "solo32">("solo");
+>>>>>>> origin/main
   const [rounds, setRounds] = useState(15);
   const [minutes, setMinutes] = useState(0);
   const [speed, setSpeed] = useState(1);
@@ -77,6 +81,7 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
                 options={[
                   { v: "solo", label: "人間1人 と CPU" },
                   { v: "hotseat", label: "4人交代制" },
+                  { v: "solo32", label: "人間1人 と CPU31人(32人対戦)" },
                 ]}
               />
             </div>
