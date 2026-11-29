@@ -69,11 +69,19 @@ export function sampleWeather(month: number, pref: Pref): Weather {
   return (r < 0.45 ? 0 : r < 0.7 ? 1 : r < 0.9 ? 2 : 3) as Weather;
 }
 
-export const PLAYER_STYLES = [
+// 32人対戦まで対応できるよう、4色は固定 + 残りは黄金角で自動生成
+const PLAYER_STYLES_BASE = [
   { colorName: "赤", color: "#e53935", text: "#ffffff" },
   { colorName: "青", color: "#1e88e5", text: "#ffffff" },
   { colorName: "緑", color: "#2e9e4a", text: "#ffffff" },
   { colorName: "黄", color: "#f9c80e", text: "#222222" },
+];
+export const PLAYER_STYLES: { colorName: string; color: string; text: string }[] = [
+  ...PLAYER_STYLES_BASE,
+  ...Array.from({ length: 28 }, (_, i) => {
+    const hue = Math.round(((i + 4) * 137.508) % 360);
+    return { colorName: `色${i + 5}`, color: `hsl(${hue}, 72%, 46%)`, text: "#ffffff" };
+  }),
 ];
 
 export interface Player {
@@ -117,7 +125,7 @@ export type Prompt =
 export type Act = { type: "roll" } | { type: "item"; id: ItemId };
 
 export interface GameConfig {
-  mode: "solo" | "hotseat";
+  mode: "solo" | "hotseat" | "solo32"; // solo32 = 人間1人 + CPU31人の32人対戦
   rounds: number;
   minutes: number;
   speed: number;
@@ -181,14 +189,23 @@ export class Game {
 
   constructor(cfg: GameConfig) {
     this.cfg = cfg;
-    const starts = ["新宿", "上野", "横浜", "千葉"].map((n) => stationByName(n));
-    const players: Player[] = PLAYER_STYLES.map((st, i) => ({
+    const nPlayers = cfg.mode === "solo32" ? 32 : 4;
+    let starts: number[];
+    if (nPlayers === 4) {
+      starts = ["新宿", "上野", "横浜", "千葉"].map((n) => stationByName(n));
+    } else {
+      // 32人対戦: 全国に分散した乗換駅(ハブ)から経度順に均等に32駅選ぶ
+      const hubs = ST.filter((x) => x.lines.filter((l) => !LN[l].transfer).length >= 2)
+        .sort((a, b) => a.lon - b.lon || a.lat - b.lat);
+      starts = Array.from({ length: nPlayers }, (_, i) => hubs[Math.floor(((i + 0.5) * hubs.length) / nPlayers)].id);
+    }
+    const players: Player[] = PLAYER_STYLES.slice(0, nPlayers).map((st, i) => ({
       id: i,
-      name: cfg.mode === "solo" ? (i === 0 ? "あなた" : `CPU${i}`) : `プレイヤー${i + 1}`,
+      name: cfg.mode === "hotseat" ? `プレイヤー${i + 1}` : i === 0 ? "あなた" : `CPU${i}`,
       colorName: st.colorName,
       color: st.color,
       text: st.text,
-      cpu: cfg.mode === "solo" && i !== 0,
+      cpu: cfg.mode !== "hotseat" && i !== 0,
       pos: starts[i],
       prev: -1,
       arrLine:

@@ -438,6 +438,26 @@ for (const s of ST) {
   }
 }
 
+// 観光駅はすべて固有の効果を持つ。手定義されていない駅名は、駅名から決定的に固有の効果を生成する
+const TOURISM_DESCS = [
+  "名物料理を堪能した", "名所旧跡を巡った", "温泉にゆっくり入った", "地元の祭りを見物した",
+  "城郭を見学した", "絶景スポットからの景色を楽しんだ", "博物館・資料館を訪れた", "名産品を買い込んだ",
+  "神社仏閣に参拝した", "名園を散策した", "渓谷沿いをハイキングした", "海岸沿いのドライブを楽しんだ",
+  "地元の酒を味わった", "朝市で海の幸を食べた", "展望台から夜景を眺めた", "伝統工芸の工房を見学した",
+  "ご当地グルメを食べ歩いた", "秘境駅の雰囲気を味わった", "名水を汲んできた", "花の名所を訪れた",
+];
+for (const s of ST) {
+  if (s.type !== "tourism") continue;
+  const base = s.name.replace(/（[^）]*）$/, "");
+  if (TOURISM[base]) continue;
+  const h = hashStr(base);
+  TOURISM[base] = {
+    desc: TOURISM_DESCS[h % TOURISM_DESCS.length],
+    stamina: 8 + (h % 23), // 8〜30
+    money: -(((h >>> 6) % 6) * 2000), // 0〜-10000
+  };
+}
+
 export const TYPE_INFO: Record<StationType, { name: string; color: string; desc: string }> = {
   labor: { name: "労働駅", color: "#f59e0b", desc: "働いて給料を得る" },
   item: { name: "アイテム駅", color: "#8b5cf6", desc: "カードや食べ物を購入できる" },
