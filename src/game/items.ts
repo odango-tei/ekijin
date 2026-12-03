@@ -15,7 +15,8 @@ export type ItemId =
   | "rand100"
   | "onigiri"
   | "pan"
-  | "energy";
+  | "energy"
+  | "milk";
 
 export type ItemKind = "warp" | "ride" | "attack" | "heal" | "figure" | "gain" | "boost";
 
@@ -47,6 +48,8 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   onigiri: { id: "onigiri", name: "おにぎり", price: 1000, kind: "heal", power: 15, desc: "使用すると体力+15" },
   pan: { id: "pan", name: "パン", price: 2500, kind: "heal", power: 30, desc: "使用すると体力+30" },
   energy: { id: "energy", name: "エナジードリンク", price: 5000, kind: "boost", desc: "使用すると3ターンの間サイコロ+2" },
+  // ゲスト「山田コノミ」からもらえる瓶入り牛乳(店では売っていない)
+  milk: { id: "milk", name: "牛乳瓶", price: 800, kind: "heal", power: 20, desc: "使用すると体力+20(山田コノミからもらえる)" },
 };
 
 export const CARD_IDS: ItemId[] = [
