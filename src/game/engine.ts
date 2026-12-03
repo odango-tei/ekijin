@@ -11,7 +11,7 @@ import {
 } from "../data/stations";
 import { CARD_IDS, FIGURE_IDS, ITEMS, MAX_ITEMS, type ItemId } from "./items";
 import { TANAKA_IMAGE } from "../data/tanaka";
-import { GUESTS } from "../data/guests";
+import { GUESTS, KONOMI_GUEST } from "../data/guests";
 
 export type Weather = 0 | 1 | 2 | 3 | 4; // 0晴 1曇 2雨 3大雨 4雪
 export const WEATHER_NAMES = ["晴れ", "曇り", "雨", "大雨", "雪"];
@@ -858,8 +858,16 @@ export class Game {
       await this.tanakaEvent(p);
       return;
     }
-    const g = pick(GUESTS);
+    // 地方限定キャラは該当県のゲスト駅でだけ登場する
+    const pool = GUESTS.filter((x) => !x.prefs || x.prefs.includes(st.pref as string));
+    if (KONOMI_GUEST.prefs!.includes(st.pref as string)) pool.push(KONOMI_GUEST);
+    if (!pool.length) pool.push(...GUESTS);
+    const g = pick(pool);
     await this.say(`${nm}は${st.name}のゲスト駅で「${g.name}」に会った。`, 1600);
+    if (g.special === "konomi") {
+      await this.konomiEvent(p);
+      return;
+    }
     // プレゼントの種類をプレイヤーに選ばせる(キャラクター画像つきモーダル)
     const choice = p.cpu
       ? pick([1, 2, 3])
@@ -888,6 +896,58 @@ export class Game {
       if (this.giveItem(p, id)) await this.say(`${g.name}から${ITEMS[id].name}をもらった！`, 1800);
       else await this.say(`${g.name}からカードをもらったが、所持品がいっぱいだった。`, 1800);
     }
+  }
+
+  // 地方限定キャラ「山田コノミ」: 近くのアイテムマスへ連れて行く or 牛乳瓶を1本くれる
+  async konomiEvent(p: Player) {
+    const nm = p.name;
+    const choice = p.cpu
+      ? pick([1, 2])
+      : await this.ask<number>({
+          kind: "chara",
+          pid: p.id,
+          name: "山田コノミ（北海道限定）",
+          image: KONOMI_GUEST.image,
+          text: `${KONOMI_GUEST.line}\n${nm}、どっちがいい？`,
+          options: [
+            { id: 1, label: "近くのアイテムマスに連れて行って", sub: "最寄りのアイテム駅へ連れて行ってもらい、その駅を獲得" },
+            { id: 2, label: "牛乳瓶を1本もらう", sub: "持ち物に「牛乳瓶」(使用すると体力+20)を追加" },
+          ],
+        });
+    if (choice === 2) {
+      if (this.giveItem(p, "milk")) {
+        await this.say(`山田コノミ「はい、牛乳瓶。北海道のは濃いんだよ」${nm}は牛乳瓶を1本もらった！`, 2000);
+      } else {
+        p.money += 800;
+        await this.say(`山田コノミ「あれ、手がふさがってるね。じゃあ同じ値段で現金でいい？」${nm}は${yen(800)}をもらった。`, 2000);
+      }
+      return;
+    }
+    // 最寄りのアイテム駅を探して連れて行く
+    let dest = -1;
+    let best = Infinity;
+    for (const s2 of ST) {
+      if (s2.type !== "item" || s2.id === p.pos) continue;
+      const d = kmBetween(p.pos, s2.id);
+      if (d < best) {
+        best = d;
+        dest = s2.id;
+      }
+    }
+    if (dest < 0) {
+      if (this.giveItem(p, "milk")) await this.say(`山田コノミ「ごめん、近くにいいとこないわ」${nm}は牛乳瓶を1本もらった！`, 2000);
+      return;
+    }
+    await this.say(`山田コノミ「${ST[dest].name}ならいいもの売ってるよ。行こ！」`, 1400);
+    p.prev = -1;
+    p.pos = dest;
+    p.arrLine = this.defaultLine(dest);
+    this.paint(p, dest);
+    this.focus(dest);
+    this.emit();
+    await this.sleep(600);
+    await this.say(`${nm}は山田コノミに連れられて${ST[dest].name}へやってきた！`, 1600);
+    await this.arrive(p);
   }
 
   // ---------- 買い物 ----------
@@ -1126,6 +1186,7 @@ export class Game {
     if (has("rand100")) return { type: "item", id: "rand100" };
     if (has("energy") && p.boost === 0) return { type: "item", id: "energy" };
     if (has("raiokoshi") && p.stamina < 60) return { type: "item", id: "raiokoshi" };
+    if (has("milk") && p.stamina < 70) return { type: "item", id: "milk" };
     if (has("okane") && Math.random() < 0.6 && this.cpuTarget(p, "okane") !== null) return { type: "item", id: "okane" };
     if (has("zouzei") && Math.random() < 0.5) {
       const sum = others.reduce((a, q) => a + this.count(q.id), 0);
