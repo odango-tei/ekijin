@@ -145,11 +145,56 @@ function PlayerCard({ game, p }: { game: Game; p: Player }) {
 }
 
 export function PlayerCards({ game }: { game: Game; v: number }) {
+  const s = game.s;
+  const many = s.players.length > 6; // 人数が多い時は一覧をコンパクトにする
+  const me = game.cfg.mode === "solo" ? s.players[0] : s.players[s.current];
+  if (!many) {
+    return (
+      <div className="space-y-1.5">
+        {s.players.map((p) => (
+          <PlayerCard key={p.id} game={game} p={p} />
+        ))}
+      </div>
+    );
+  }
+  const ranking = [...s.players].sort((a, b) => game.count(b.id) - game.count(a.id) || b.money - a.money);
+  const rankOf = new Map(ranking.map((p, i) => [p.id, i + 1]));
   return (
     <div className="space-y-1.5">
-      {game.s.players.map((p) => (
-        <PlayerCard key={p.id} game={game} p={p} />
-      ))}
+      <PlayerCard game={game} p={me} />
+      <div className="rounded-xl bg-white p-2 shadow-sm">
+        <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-slate-600">
+          <span>参加者 {s.players.length}人</span>
+          <span className="font-normal text-slate-400">タップで地図がその駅へ</span>
+        </div>
+        <div className="thin-scroll grid max-h-44 grid-cols-2 gap-1 overflow-y-auto pr-1">
+          {s.players.map((p) => {
+            const active = p.id === s.current && s.phase === "playing";
+            const isMe = p.id === me.id;
+            return (
+              <button
+                key={p.id}
+                onClick={() => game.focus(p.pos)}
+                className={`flex items-center gap-1 rounded-md border px-1 py-1 text-left ${
+                  active ? "border-slate-800 bg-slate-100" : isMe ? "border-sky-400 bg-sky-50" : "border-slate-200 bg-white hover:bg-slate-50"
+                }`}
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold" style={{ background: p.color, color: p.text }}>
+                  {p.id + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[11px] font-bold leading-tight">{p.name}</span>
+                  <span className="block truncate text-[10px] leading-tight text-slate-500">{ST[p.pos].name}</span>
+                </span>
+                <span className="shrink-0 text-right leading-none">
+                  <span className="block text-[11px] font-black">{game.count(p.id)}</span>
+                  <span className="block text-[9px] text-slate-400">{rankOf.get(p.id)}位</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

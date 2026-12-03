@@ -14,7 +14,7 @@ function Result({ game, onClose, onAgain }: { game: Game; onClose: () => void; o
   const top = ranking[0];
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3">
-      <div className="pop-in w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+      <div className="pop-in thin-scroll max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
         <div className="text-center">
           <div className="text-xs font-bold text-slate-500">{s.timeUp ? "制限時間終了" : "規定ラウンド終了"}</div>
           <div className="mt-1 text-2xl font-black">
@@ -22,7 +22,7 @@ function Result({ game, onClose, onAgain }: { game: Game; onClose: () => void; o
           </div>
           <div className="text-sm text-slate-600">{top.count}駅を塗り、最も広い領土を獲得した。</div>
         </div>
-        <div className="mt-4 space-y-2">
+        <div className="thin-scroll mt-4 max-h-[52vh] space-y-2 overflow-y-auto pr-1">
           {ranking.map((r, i) => (
             <div key={r.p.id} className="rounded-xl bg-slate-50 p-2.5">
               <div className="flex items-center gap-2">
@@ -80,7 +80,11 @@ export default function App() {
 
   const s = game.s;
   return (
-    <div className="grid h-full grid-rows-[48%_52%] bg-slate-100 lg:grid-cols-[1fr_390px] lg:grid-rows-1">
+    <div
+      className={`grid h-full bg-slate-100 lg:grid-cols-[1fr_390px] lg:grid-rows-1 ${
+        s.players.length > 6 ? "grid-rows-[38%_62%]" : "grid-rows-[48%_52%]"
+      }`}
+    >
       <div className="relative min-h-0">
         <MapView game={game} v={v}>
           <MapOverlay game={game} v={v} />
