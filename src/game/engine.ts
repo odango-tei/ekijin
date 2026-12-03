@@ -6,7 +6,6 @@ import {
   ST,
   TOURISM,
   kmBetween,
-  stationByName,
   type Pref,
 } from "../data/stations";
 import { CARD_IDS, FIGURE_IDS, ITEMS, MAX_ITEMS, type ItemId } from "./items";
@@ -193,15 +192,14 @@ export class Game {
     this.cfg = cfg;
     const cpuCount = Math.max(1, Math.min(31, cfg.cpuCount ?? 3));
     const nPlayers = cfg.mode === "hotseat" ? 4 : 1 + cpuCount; // CPU1〜CPU31まで選べる
-    let starts: number[];
-    if (nPlayers <= 4) {
-      starts = ["新宿", "上野", "横浜", "千葉"].map((n) => stationByName(n)).slice(0, nPlayers);
-    } else {
-      // 32人対戦: 全国に分散した乗換駅(ハブ)から経度順に均等に32駅選ぶ
-      const hubs = ST.filter((x) => x.lines.filter((l) => !LN[l].transfer).length >= 2)
-        .sort((a, b) => a.lon - b.lon || a.lat - b.lat);
-      starts = Array.from({ length: nPlayers }, (_, i) => hubs[Math.floor(((i + 0.5) * hubs.length) / nPlayers)].id);
+    // スタート駅は全国の駅から完全ランダム(沖縄は本土の鉄道網と繋がっていないため除外)
+    // 北海道を含む全47都道府県(沖縄以外)の駅が候補になる
+    const startPool = ST.filter((x) => x.pref !== "47");
+    for (let i = startPool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [startPool[i], startPool[j]] = [startPool[j], startPool[i]];
     }
+    const starts: number[] = startPool.slice(0, nPlayers).map((x) => x.id);
     const players: Player[] = PLAYER_STYLES.slice(0, nPlayers).map((st, i) => ({
       id: i,
       name: cfg.mode === "hotseat" ? `プレイヤー${i + 1}` : i === 0 ? "あなた" : `CPU${i}`,
@@ -906,7 +904,7 @@ export class Game {
       : await this.ask<number>({
           kind: "chara",
           pid: p.id,
-          name: "山田コノミ（東北限定）",
+          name: "山田コノミ（北海道・東北限定）",
           image: KONOMI_GUEST.image,
           text: `${KONOMI_GUEST.line}\n${nm}、どっちがいい？`,
           options: [
@@ -916,7 +914,7 @@ export class Game {
         });
     if (choice === 2) {
       if (this.giveItem(p, "milk")) {
-        await this.say(`山田コノミ「はい、牛乳瓶。東北の牛乳は濃いんだよ」${nm}は牛乳瓶を1本もらった！`, 2000);
+        await this.say(`山田コノミ「はい、牛乳瓶。北の牛乳は濃いんだよ」${nm}は牛乳瓶を1本もらった！`, 2000);
       } else {
         p.money += 800;
         await this.say(`山田コノミ「あれ、手がふさがってるね。じゃあ同じ値段で現金でいい？」${nm}は${yen(800)}をもらった。`, 2000);
