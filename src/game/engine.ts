@@ -363,6 +363,18 @@ export class Game {
     return filtered.length ? filtered : all;
   }
 
+  // 周辺2km以内の別駅へは「1マス消費」で乗り換え(徒歩移動)できる
+  transferHops(p: Player, exclude: Set<number>): { to: number; km: number }[] {
+    const res: { to: number; km: number }[] = [];
+    for (const st of ST) {
+      if (st.id === p.pos || st.id === p.prev || exclude.has(st.id)) continue;
+      const d = kmBetween(p.pos, st.id);
+      if (d > 2) continue;
+      res.push({ to: st.id, km: d });
+    }
+    return res.sort((a, b) => a.km - b.km).slice(0, 8);
+  }
+
   bfs(from: number): number[] {
     const dist = new Array(ST.length).fill(-1);
     dist[from] = 0;
@@ -572,9 +584,12 @@ export class Game {
     this.emit();
     // いちいち1駅ずつアニメーションせず、経路を決めてから一気にワープする
     const path: number[] = [];
+    let hops = 0;
     while (left > 0) {
       const opts = this.nextOptions(p.pos, p.prev, p.ride);
-      if (opts.length === 0) {
+      // 周辺2km以内の駅への徒歩乗り換え(残り1マスを消費)
+      const nearby = this.transferHops(p, new Set(opts.map((o) => o.to)));
+      if (opts.length === 0 && nearby.length === 0) {
         const any = ADJ[p.pos].some(
           (e) => !this.blocked(e.line, p.pos, e.to) && (LN[e.line].transfer || !LN[e.line].paid),
         );
@@ -584,34 +599,66 @@ export class Game {
         );
         break;
       }
-      let chosen: NextOpt;
-      if (opts.length === 1) chosen = opts[0];
-      else if (p.cpu) chosen = this.cpuPickNext(p, opts);
-      else {
-        const id = await this.ask<number | null>({
+      let next = -1;
+      let viaHop = false;
+      if (p.cpu || opts.length === 0) {
+        // CPUは路線の続きを優先し、行き止まりの時だけ乗り換える
+        if (opts.length === 1) next = opts[0].to;
+        else if (opts.length > 1) next = this.cpuPickNext(p, opts).to;
+        else {
+          next = nearby[0].to;
+          viaHop = true;
+        }
+      } else if (opts.length + nearby.length === 1) {
+        next = opts.length ? opts[0].to : nearby[0].to;
+        viaHop = opts.length === 0;
+      } else {
+        // 路線の続き(通常の1マス)と、周辺2km以内の駅への乗り換え(1マス)を並べて選ばせる
+        const pickId = await this.ask<number | null>({
           kind: "station",
           pid: p.id,
-          title: `分岐です。進む駅を選んでください(残り${left}駅)`,
-          options: opts.map((o) => ({
-            id: o.to,
-            label: ST[o.to].name,
-            sub: `${lineNamesOf(o.lines)} ${o.km.toFixed(1)}km`,
-          })),
+          title: `進む駅を選んでください(残り${left}駅)`,
+          options: [
+            ...opts.map((o) => ({
+              id: o.to,
+              label: ST[o.to].name,
+              sub: `${lineNamesOf(o.lines)} ${o.km.toFixed(1)}km`,
+            })),
+            ...nearby.map((h) => ({
+              id: -1 - h.to,
+              label: `🚶 乗り換え: ${ST[h.to].name}`,
+              sub: `周辺${h.km.toFixed(1)}km 徒歩(1マス消費)`,
+            })),
+          ],
           cancellable: false,
         });
-        chosen = opts.find((o) => o.to === id) ?? opts[0];
+        if (pickId !== null && pickId < 0) {
+          next = -1 - pickId;
+          viaHop = true;
+        } else {
+          next = opts.find((o) => o.to === pickId)?.to ?? opts[0].to;
+        }
       }
       p.prev = p.pos;
-      p.pos = chosen.to;
-      p.arrLine = chosen.lines.includes(p.arrLine) && !LN[p.arrLine].transfer && !LN[p.arrLine].paid ? p.arrLine : chosen.line;
-      path.push(chosen.to);
+      p.pos = next;
+      if (viaHop) {
+        p.arrLine = this.defaultLine(next);
+        hops++;
+      } else {
+        const chosen = opts.find((o) => o.to === next)!;
+        p.arrLine = chosen.lines.includes(p.arrLine) && !LN[p.arrLine].transfer && !LN[p.arrLine].paid ? p.arrLine : chosen.line;
+      }
+      path.push(next);
       left--;
       s.moveLeft = left;
     }
     // 通過した駅をまとめて塗って、最後の駅まで一気にワープ
     for (const id of path) this.paint(p, id);
     s.moveLeft = null;
-    if (path.length) this.log(`${p.name}は${path.length}駅進んで${ST[p.pos].name}へワープした。`);
+    if (path.length)
+      this.log(
+        `${p.name}は${path.length}駅進んで${ST[p.pos].name}へワープした。${hops ? `(うち${hops}回は周辺駅へ徒歩乗り換え)` : ""}`,
+      );
     this.focus(p.pos);
     this.emit();
     await this.sleep(400);
