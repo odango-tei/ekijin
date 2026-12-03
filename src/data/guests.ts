@@ -31,13 +31,13 @@ export const GUESTS: Guest[] = [
   { name: "猫の駅長", emoji: "🐈", color: "#f2c8d0", line: "「にゃーん」……気まぐれで去っていった", image: "" },
 ].map((g) => ({ ...g, image: avatar(g.emoji, g.color) }));
 
-// 地方限定キャラ: 山田コノミ(北海道のゲスト駅にだけ登場)
+// 地方限定キャラ: 山田コノミ(東北6県のゲスト駅にだけ登場)
 export const KONOMI_GUEST: Guest = {
   name: "山田コノミ",
   emoji: "🥛",
   color: "#d8e8f8",
   line: "「牛乳、飲む？ それとも……おいしいとこ、連れてってあげよっか」",
   image: KONOMI_IMAGE,
-  prefs: ["01"],
+  prefs: ["02", "03", "04", "05", "06", "07"], // 青森・岩手・宮城・秋田・山形・福島
   special: "konomi",
 };

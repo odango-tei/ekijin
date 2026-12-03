@@ -906,7 +906,7 @@ export class Game {
       : await this.ask<number>({
           kind: "chara",
           pid: p.id,
-          name: "山田コノミ（北海道限定）",
+          name: "山田コノミ（東北限定）",
           image: KONOMI_GUEST.image,
           text: `${KONOMI_GUEST.line}\n${nm}、どっちがいい？`,
           options: [
@@ -916,7 +916,7 @@ export class Game {
         });
     if (choice === 2) {
       if (this.giveItem(p, "milk")) {
-        await this.say(`山田コノミ「はい、牛乳瓶。北海道のは濃いんだよ」${nm}は牛乳瓶を1本もらった！`, 2000);
+        await this.say(`山田コノミ「はい、牛乳瓶。東北の牛乳は濃いんだよ」${nm}は牛乳瓶を1本もらった！`, 2000);
       } else {
         p.money += 800;
         await this.say(`山田コノミ「あれ、手がふさがってるね。じゃあ同じ値段で現金でいい？」${nm}は${yen(800)}をもらった。`, 2000);
