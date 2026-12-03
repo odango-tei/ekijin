@@ -11,6 +11,7 @@ import {
 } from "../data/stations";
 import { CARD_IDS, FIGURE_IDS, ITEMS, MAX_ITEMS, type ItemId } from "./items";
 import { TANAKA_IMAGE } from "../data/tanaka";
+import { GUESTS } from "../data/guests";
 
 export type Weather = 0 | 1 | 2 | 3 | 4; // 0晴 1曇 2雨 3大雨 4雪
 export const WEATHER_NAMES = ["晴れ", "曇り", "雨", "大雨", "雪"];
@@ -848,7 +849,7 @@ export class Game {
     }
   }
 
-  // ゲスト駅: ランダムなゲストキャラが現れてプレゼントをくれる
+  // ゲスト駅: ランダムなゲストキャラが現れてプレゼントをくれる(キャラクター画像つきモーダルで表示)
   async guestAt(p: Player) {
     const nm = p.name;
     const st = ST[p.pos];
@@ -857,33 +858,35 @@ export class Game {
       await this.tanakaEvent(p);
       return;
     }
-    const guests: { name: string; line: string }[] = [
-      { name: "旅の僧侶", line: "「ほっほっほ。旅の安全を祈っておるよ」" },
-      { name: "駅長さん", line: "「よく来たな。今日はいいことあるぞ」" },
-      { name: "町の子ども", line: "「おにいちゃん、これあげる！」" },
-      { name: "旅人", line: "「同じ道を往く者よ、これを持っていけ」" },
-      { name: "白い犬", line: "「わん！」……なぜか置いていった" },
-      { name: "謎のロボット", line: "「ピポー。プレゼントデス」" },
-      { name: "行商人", line: "「今日だけだぞ、安くしとくよ」" },
-      { name: "猫の駅長", line: "「にゃーん」……気まぐれで去っていった" },
-    ];
-    const g = pick(guests);
-    await this.say(`${nm}は${st.name}のゲスト駅で「${g.name}」に会った。${g.line}`, 2000);
-    const r = Math.random();
-    if (r < 0.4) {
+    const g = pick(GUESTS);
+    await this.say(`${nm}は${st.name}のゲスト駅で「${g.name}」に会った。`, 1600);
+    // プレゼントの種類をプレイヤーに選ばせる(キャラクター画像つきモーダル)
+    const choice = p.cpu
+      ? pick([1, 2, 3])
+      : await this.ask<number>({
+          kind: "chara",
+          pid: p.id,
+          name: g.name,
+          image: g.image,
+          text: g.line,
+          options: [
+            { id: 1, label: "お金をもらう", sub: "3,000〜20,000円 もらえる" },
+            { id: 2, label: "元気をもらう", sub: "体力+10〜25" },
+            { id: 3, label: "カードをもらう", sub: "ランダムなカード1枚(所持品に空きがある時)" },
+          ],
+        });
+    if (choice === 1) {
       const m = Math.round(rint(3000, 20000) / 100) * 100;
       p.money += m;
-      await this.say(`${g.name}から${yen(m)}をもらった！`);
-    } else if (r < 0.65) {
+      await this.say(`${g.name}から${yen(m)}をもらった！`, 1800);
+    } else if (choice === 2) {
       const d = rint(10, 25);
       this.changeStamina(p, d);
-      await this.say(`${g.name}から元気をもらった。体力+${d}。`);
-    } else if (r < 0.85) {
-      const id = pick(CARD_IDS.filter((c) => c !== "airport"));
-      if (this.giveItem(p, id)) await this.say(`${g.name}から${ITEMS[id].name}をもらった！`);
-      else await this.say(`${g.name}からカードをもらったが、所持品がいっぱいだった。`);
+      await this.say(`${g.name}から元気をもらった。体力+${d}。`, 1800);
     } else {
-      await this.say(`${g.name}は気まぐれでどこかへ去っていった……`);
+      const id = pick(CARD_IDS.filter((c) => c !== "airport"));
+      if (this.giveItem(p, id)) await this.say(`${g.name}から${ITEMS[id].name}をもらった！`, 1800);
+      else await this.say(`${g.name}からカードをもらったが、所持品がいっぱいだった。`, 1800);
     }
   }
 

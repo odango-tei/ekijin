@@ -1,0 +1,29 @@
+// ゲスト駅に現れるゲストキャラクター達
+// 画像は生成せず、絵文字をSVGアバターにしたデータURIで表示する
+export interface Guest {
+  name: string;
+  emoji: string;
+  color: string; // アバター背景色
+  line: string; // セリフ
+  image: string; // charaモーダル用アバター画像(data URI)
+}
+
+function avatar(emoji: string, color: string): string {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">` +
+    `<circle cx="48" cy="48" r="46" fill="${color}" stroke="#ffffff" stroke-width="4"/>` +
+    `<text x="48" y="62" font-size="44" text-anchor="middle">${emoji}</text>` +
+    `</svg>`;
+  return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+}
+
+export const GUESTS: Guest[] = [
+  { name: "旅の僧侶", emoji: "🧘", color: "#d6c9a8", line: "「ほっほっほ。旅の安全を祈っておるよ」", image: "" },
+  { name: "駅長さん", emoji: "👨‍✈️", color: "#a8c8e8", line: "「よく来たな。今日はいいことあるぞ」", image: "" },
+  { name: "町の子ども", emoji: "🧒", color: "#f5d76e", line: "「おにいちゃん、これあげる！」", image: "" },
+  { name: "旅人", emoji: "🥾", color: "#b8d8b0", line: "「同じ道を往く者よ、これを持っていけ」", image: "" },
+  { name: "白い犬", emoji: "🐕", color: "#f0e8e0", line: "「わん！」……なぜか置いていった", image: "" },
+  { name: "謎のロボット", emoji: "🤖", color: "#d0c8e8", line: "「ピポー。プレゼントデス」", image: "" },
+  { name: "行商人", emoji: "🧺", color: "#f0b880", line: "「今日だけだぞ、安くしとくよ」", image: "" },
+  { name: "猫の駅長", emoji: "🐈", color: "#f2c8d0", line: "「にゃーん」……気まぐれで去っていった", image: "" },
+].map((g) => ({ ...g, image: avatar(g.emoji, g.color) }));
