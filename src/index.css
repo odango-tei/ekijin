@@ -1,16 +1,34 @@
 @import "tailwindcss";
 
+/* 端末の画面サイズ(アドレスバーを除いた実際の高さ)に合わせる */
 html,
 body {
   height: 100%;
   margin: 0;
-  overflow-x: clip; // 横に伸びすぎないように(clipなら縦スクロールを妨げない)
+  overflow-x: clip; /* 横に伸びすぎないように(clipなら縦スクロールを妨げない) */
   max-width: 100vw;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 #root {
   height: 100%;
   margin: 0;
+}
+
+@supports (height: 100dvh) {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+  }
+}
+
+/* iPhone等のノッチ・ホームバーを避ける */
+#root {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: border-box;
 }
 
 body {
