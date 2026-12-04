@@ -913,33 +913,37 @@ export class Game {
       await this.konomiEvent(p);
       return;
     }
-    // プレゼントの種類をプレイヤーに選ばせる(キャラクター画像つきモーダル)
-    const choice = p.cpu
-      ? pick([1, 2, 3])
+    // そのキャラに頼めること(選択肢はキャラごとに違う)を選ばせる
+    const opts = g.options;
+    const pickIdx = p.cpu
+      ? rint(0, opts.length - 1)
       : await this.ask<number>({
           kind: "chara",
           pid: p.id,
           name: g.name,
           image: g.image,
           text: g.line,
-          options: [
-            { id: 1, label: "お金をもらう", sub: "3,000〜20,000円 もらえる" },
-            { id: 2, label: "元気をもらう", sub: "体力+10〜25" },
-            { id: 3, label: "カードをもらう", sub: "ランダムなカード1枚(所持品に空きがある時)" },
-          ],
+          options: opts.map((o, i) => ({ id: i, label: o.label, sub: o.sub })),
         });
-    if (choice === 1) {
-      const m = Math.round(rint(3000, 20000) / 100) * 100;
+    const opt = opts[pickIdx] ?? opts[0];
+    const eff = opt.effect;
+    if (eff.kind === "money") {
+      const m = Math.round(rint(eff.min, eff.max) / 100) * 100;
       p.money += m;
       await this.say(`${g.name}から${yen(m)}をもらった！`, 1800);
-    } else if (choice === 2) {
-      const d = rint(10, 25);
+    } else if (eff.kind === "stamina") {
+      const d = rint(eff.min, eff.max);
       this.changeStamina(p, d);
-      await this.say(`${g.name}から元気をもらった。体力+${d}。`, 1800);
-    } else {
+      await this.say(`${g.name}「${opt.label}」……${nm}は体力+${d}。`, 1800);
+    } else if (eff.kind === "item") {
+      if (this.giveItem(p, eff.id)) await this.say(`${g.name}から${ITEMS[eff.id].name}をもらった！`, 1800);
+      else await this.say(`${g.name}から${ITEMS[eff.id].name}をもらったが、所持品がいっぱいだった。`, 1800);
+    } else if (eff.kind === "card") {
       const id = pick(CARD_IDS.filter((c) => c !== "airport"));
       if (this.giveItem(p, id)) await this.say(`${g.name}から${ITEMS[id].name}をもらった！`, 1800);
       else await this.say(`${g.name}からカードをもらったが、所持品がいっぱいだった。`, 1800);
+    } else {
+      await this.say(`${g.name}は満足そうに去っていった。`, 1500);
     }
   }
 
