@@ -11,6 +11,7 @@ import {
 import { CARD_IDS, FIGURE_IDS, ITEMS, MAX_ITEMS, type ItemId } from "./items";
 import { TANAKA_IMAGE } from "../data/tanaka";
 import { GUESTS, KONOMI_GUEST } from "../data/guests";
+import { EVENTS } from "../data/events";
 
 export type Weather = 0 | 1 | 2 | 3 | 4; // 0晴 1曇 2雨 3大雨 4雪
 export const WEATHER_NAMES = ["晴れ", "曇り", "雨", "大雨", "雪"];
@@ -120,7 +121,8 @@ export type Prompt =
   | { kind: "station"; pid: number; title: string; options: PromptOption[]; cancellable: boolean }
   | { kind: "player"; pid: number; title: string; options: PromptOption[]; cancellable: boolean }
   | { kind: "shop"; pid: number; title: string; stock: ItemId[] }
-  | { kind: "chara"; pid: number; name: string; image: string; text: string; options: PromptOption[] };
+  | { kind: "chara"; pid: number; name: string; image: string; text: string; options: PromptOption[] }
+  | { kind: "scene"; pid: number; title: string; emoji: string; text: string };
 
 export type Act = { type: "roll" } | { type: "item"; id: ItemId };
 
@@ -627,7 +629,7 @@ export class Game {
             ...nearby.map((h) => ({
               id: -1 - h.to,
               label: `🚶 乗り換え: ${ST[h.to].name}`,
-              sub: `周辺${h.km.toFixed(1)}km 徒歩(1マス消費)`,
+              sub: `周辺${h.km.toFixed(1)}km 徒歩(1コマ消費)`,
             })),
           ],
           cancellable: false,
@@ -766,10 +768,9 @@ export class Game {
         await this.say(`${nm}は無人駅${st.name}で足止めされた。次の移動力が半分になる。`);
         break;
       case "event":
-        await this.eventAt(p);
-        break;
-      case "eventmasu":
-        await this.eventMasuAt(p);
+        // イベント駅はすべて同じ扱い(0.5%で田中現三郎)
+        if (Math.random() < 0.005) await this.tanakaEvent(p);
+        else await this.eventAt(p);
         break;
       case "guest":
         await this.guestAt(p);
@@ -777,15 +778,17 @@ export class Game {
     }
   }
 
+  // イベント駅: ノベルゲーム風の全画面シーンで出来事を見せる
   async eventAt(p: Player) {
     const st = ST[p.pos];
     const nm = p.name;
     const base = st.name.replace(/（[^）]*）$/, "");
+    // ごく一部の駅は土地柄の特別な出来事
     if (base === "泉岳寺") {
       this.changeStamina(p, 15);
       const pay = Math.min(p.money, 2000);
       p.money -= pay;
-      await this.say(`${nm}は泉岳寺の義士祭に参加した。体力+15、${yen(pay)}を寄付した。`);
+      await this.scene("義士祭", "🗡️", `${nm}は泉岳寺の義士祭に参加した。\n体が温まり、体力+15。賽銭として${yen(pay)}を納めた。`);
       return;
     }
     if (base === "中野") {
@@ -794,12 +797,12 @@ export class Game {
         const gain = n * 30000;
         p.items = p.items.filter((i) => ITEMS[i].kind !== "figure");
         p.money += gain;
-        await this.say(`${nm}は中野でフィギュア${n}個を高額買取に出し、${yen(gain)}を得た。`, 2000);
+        await this.scene("フィギュア買取", "🧸", `${nm}は中野の買取店にフィギュア${n}個を持ち込んだ。\n店員が目の色を変えて、${yen(gain)}で即決。`);
       } else {
         const pay = Math.min(p.money, 2000);
         p.money -= pay;
         this.changeStamina(p, 5);
-        await this.say(`${nm}は中野を散策した。フィギュアがなく買取できなかった。${yen(pay)}を使い、体力+5。`);
+        await this.scene("中野の街を歩く", "🏙️", `${nm}は中野をぶらぶら歩いた。\nフィギュアは持っていなかったので、収穫は体力+5だけ。${yen(pay)}を使った。`);
       }
       return;
     }
@@ -807,68 +810,69 @@ export class Game {
       const n = this.figureCount(p);
       if (n >= 3) {
         p.money += 100000;
-        await this.say(`${nm}は池袋のコレクター大会で優勝し、賞金${yen(100000)}を得た。`, 2000);
+        await this.scene("コレクター大会", "🏆", `${nm}は池袋のコレクター大会で優勝した！\n賞金${yen(100000)}を手に、会場は拍手に包まれた。`);
       } else if (n > 0) {
         p.money += n * 8000;
-        await this.say(`${nm}は池袋のコレクター大会に参加し、参加賞${yen(n * 8000)}を得た。`, 1800);
+        await this.scene("コレクター大会", "🎖️", `${nm}は池袋のコレクター大会に参加した。\nフィギュア${n}個を出品して、参加賞${yen(n * 8000)}。`);
       } else {
         this.changeStamina(p, -3);
-        await this.say(`${nm}は池袋のコレクター大会に出展できず、体力が3減った。`);
+        await this.scene("コレクター大会", "💧", `${nm}は池袋のコレクター大会を覗いたが、出品できる物がなかった。\n足が疲れて体力-3。`);
       }
       return;
     }
-    const r = Math.random() * 100;
-    if (r < 18) {
-      const m = Math.round(rint(5000, 15000) / 100) * 100;
+    const ev = pick(EVENTS);
+    const eff = ev.effect;
+    let result = "";
+    if (eff.kind === "money") {
+      const m = Math.round(rint(eff.min, eff.max) / 100) * 100;
       p.money += m;
-      await this.say(`${nm}は臨時収入${yen(m)}を得た。`);
-    } else if (r < 32) {
-      const m = Math.min(p.money, Math.round(rint(3000, 8000) / 100) * 100);
+      result = `${yen(m)}を得た。`;
+    } else if (eff.kind === "moneyLoss") {
+      const m = Math.min(p.money, Math.round(rint(eff.min, eff.max) / 100) * 100);
       p.money -= m;
-      await this.say(`${nm}は財布を落とし、${yen(m)}を失った。`);
-    } else if (r < 46) {
-      this.changeStamina(p, 8);
-      await this.say(`${nm}は駅弁を食べた。体力+8。`);
-    } else if (r < 56) {
-      this.changeStamina(p, -5);
-      await this.say(`${nm}は遅延に巻き込まれた。体力-5。`);
-    } else if (r < 66) {
-      p.money += 3000;
-      await this.say(`${nm}は落とし物を届け、謝礼${yen(3000)}を受け取った。`);
-    } else if (r < 72) {
-      if (Math.random() < 0.3) {
-        p.money += 30000;
-        await this.say(`${nm}の宝くじが当選した。${yen(30000)}を得た。`);
-      } else {
-        await this.say(`${nm}の宝くじははずれだった。`);
-      }
-    } else if (r < 80) {
+      result = `${yen(m)}を失った。`;
+    } else if (eff.kind === "stamina") {
+      const d = rint(eff.min, eff.max);
+      this.changeStamina(p, d);
+      result = d >= 0 ? `体力+${d}。` : `体力${d}。`;
+    } else if (eff.kind === "slow") {
       p.slow = true;
-      await this.say(`${nm}は道に迷った。次の移動力が半分になる。`);
-    } else if (r < 90) {
-      const pay = Math.min(p.money, 2000);
-      p.money -= pay;
-      this.changeStamina(p, 15);
-      await this.say(`${nm}は足湯に入った。体力+15、${yen(pay)}を支払った。`);
-    } else {
+      result = "次の移動力が半分になる。";
+    } else if (eff.kind === "lottery") {
+      if (Math.random() < eff.chance) {
+        p.money += eff.prize;
+        result = `なんと当選！ ${yen(eff.prize)}を手にした。`;
+      } else {
+        result = "残念、はずれだった。";
+      }
+    } else if (eff.kind === "card") {
       const id = pick(CARD_IDS.filter((c) => c !== "airport" && c !== "rukei"));
-      if (this.giveItem(p, id)) await this.say(`${nm}は${ITEMS[id].name}を拾った。`);
-      else await this.say(`${nm}はカードを拾ったが、所持品がいっぱいだった。`);
+      if (this.giveItem(p, id)) result = `${ITEMS[id].name}を手に入れた。`;
+      else result = "カードを拾ったが、持ち物がいっぱいで諦めた。";
+    } else {
+      result = "何事もなく、次の列車が来た。";
     }
+    const text = pick(ev.texts).replace(/\{nm\}/g, nm);
+    await this.scene(ev.title, ev.emoji, `${text}\n${result}`);
   }
 
-  async eventMasuAt(p: Player) {
-    // イベント駅: 0.5%の確率でイベントキャラ「田中現三郎」(白色の猫)に会える
-    if (Math.random() < 0.005) {
-      await this.tanakaEvent(p);
+  // ノベルゲーム風の全画面シーン(CPUの手番や高速時は自動で流す)
+  async scene(title: string, emoji: string, text: string) {
+    this.log(text.replace(/\n/g, " "));
+    if (this.s.players[this.s.current]?.cpu || this.s.speed >= 8) {
+      this.s.msg = `【${title}】${text.split("\n")[0]}`;
+      this.emit();
+      await this.sleep(1100);
+      this.s.msg = null;
+      this.emit();
       return;
     }
-    await this.eventAt(p);
+    await this.ask<null>({ kind: "scene", pid: this.s.current, title, emoji, text });
   }
 
   async tanakaEvent(p: Player) {
     const nm = p.name;
-    await this.say("イベント駅に……白い猫が座っていた！", 1600);
+    await this.say("ホームのベンチに……白い猫が座っていた！", 1400);
     const choice = p.cpu
       ? pick([1, 2])
       : await this.ask<number>({
@@ -908,7 +912,7 @@ export class Game {
     if (KONOMI_GUEST.prefs!.includes(st.pref as string)) pool.push(KONOMI_GUEST);
     if (!pool.length) pool.push(...GUESTS);
     const g = pick(pool);
-    await this.say(`${nm}は${st.name}のゲスト駅で「${g.name}」に会った。`, 1600);
+    await this.say(`${nm}は${st.name}駅で「${g.name}」に会った。`, 1400);
     if (g.special === "konomi") {
       await this.konomiEvent(p);
       return;
@@ -950,20 +954,38 @@ export class Game {
   // 地方限定キャラ「山田コノミ」: 近くのアイテムマスへ連れて行く or 牛乳瓶を1本くれる
   async konomiEvent(p: Player) {
     const nm = p.name;
+    // 冬(12〜2月)はホットコーヒーを持ってきてくれる
+    const month = this.currentMonth();
+    const winter = month === 12 || month === 1 || month === 2;
+    const opts = [
+      { id: 1, label: "近くのアイテム駅に連れて行って", sub: "最寄りのアイテム駅へ連れて行ってもらい、その駅を獲得" },
+      ...(winter
+        ? [{ id: 2, label: "ホットコーヒーをもらう", sub: "冬限定。使用すると体力+25" }]
+        : []),
+      { id: 3, label: "牛乳瓶を1本もらう", sub: "使用すると体力+20" },
+    ];
     const choice = p.cpu
-      ? pick([1, 2])
+      ? pick(opts).id
       : await this.ask<number>({
           kind: "chara",
           pid: p.id,
-          name: "山田コノミ（北海道・東北限定）",
+          name: "山田コノミ",
           image: KONOMI_GUEST.image,
-          text: `${KONOMI_GUEST.line}\n${nm}、どっちがいい？`,
-          options: [
-            { id: 1, label: "近くのアイテムマスに連れて行って", sub: "最寄りのアイテム駅へ連れて行ってもらい、その駅を獲得" },
-            { id: 2, label: "牛乳瓶を1本もらう", sub: "持ち物に「牛乳瓶」(使用すると体力+20)を追加" },
-          ],
+          text: winter
+            ? "「寒いねえ。ホットコーヒー、飲む？\nそれとも……おいしいとこ、連れてってあげよっか」"
+            : `${KONOMI_GUEST.line}\n${nm}、どっちがいい？`,
+          options: opts,
         });
-    if (choice === 2) {
+    if (choice === 2 && winter) {
+      if (this.giveItem(p, "coffee")) {
+        await this.say(`山田コノミ「はい、ホットコーヒー。手が温まるよ」${nm}はホットコーヒーをもらった！`, 2000);
+      } else {
+        p.money += 700;
+        await this.say(`山田コノミ「手がふさがってるね。じゃあ現金で」${nm}は${yen(700)}をもらった。`, 2000);
+      }
+      return;
+    }
+    if (choice === 3) {
       if (this.giveItem(p, "milk")) {
         await this.say(`山田コノミ「はい、牛乳瓶。北の牛乳は濃いんだよ」${nm}は牛乳瓶を1本もらった！`, 2000);
       } else {

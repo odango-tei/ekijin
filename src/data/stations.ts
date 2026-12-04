@@ -2,7 +2,7 @@ import { RAW_LINES, RAW_LINKS } from "./lines";
 import { CARD_IDS, type ItemId } from "../game/items";
 
 export type Pref = string; // JIS X 0401 県コード "01".."47"
-export type StationType = "labor" | "item" | "tourism" | "unmanned" | "event" | "eventmasu" | "guest";
+export type StationType = "labor" | "item" | "tourism" | "unmanned" | "event" | "guest";
 export type Zone = "core" | "suburb" | "remote";
 
 // 偏西風で雲が流れる順序 (西から東)。全国47都道府県。
@@ -420,9 +420,9 @@ for (const s of ST) {
   else {
     const r = rng();
     // アイテム駅は減らし、イベント駅とゲスト駅を設ける
-    if (s.zone === "core") type = r < 0.48 ? "labor" : r < 0.58 ? "item" : r < 0.68 ? "eventmasu" : r < 0.74 ? "guest" : r < 0.94 ? "event" : "tourism";
-    else if (s.zone === "suburb") type = r < 0.45 ? "labor" : r < 0.55 ? "item" : r < 0.63 ? "eventmasu" : r < 0.69 ? "guest" : r < 0.92 ? "event" : "tourism";
-    else type = r < 0.30 ? "labor" : r < 0.35 ? "item" : r < 0.43 ? "eventmasu" : r < 0.49 ? "guest" : r < 0.90 ? "event" : "tourism";
+    if (s.zone === "core") type = r < 0.48 ? "labor" : r < 0.58 ? "item" : r < 0.68 ? "event" : r < 0.74 ? "guest" : r < 0.94 ? "event" : "tourism";
+    else if (s.zone === "suburb") type = r < 0.45 ? "labor" : r < 0.55 ? "item" : r < 0.63 ? "event" : r < 0.69 ? "guest" : r < 0.92 ? "event" : "tourism";
+    else type = r < 0.30 ? "labor" : r < 0.35 ? "item" : r < 0.43 ? "event" : r < 0.49 ? "guest" : r < 0.90 ? "event" : "tourism";
   }
   s.type = type;
   if (type === "item") {
@@ -463,9 +463,8 @@ export const TYPE_INFO: Record<StationType, { name: string; color: string; desc:
   item: { name: "アイテム駅", color: "#8b5cf6", desc: "カードや食べ物を購入できる" },
   tourism: { name: "観光駅", color: "#ec4899", desc: "固有の効果や限定品がある" },
   unmanned: { name: "無人駅", color: "#6b7280", desc: "移動力が低下する" },
-  event: { name: "イベント駅", color: "#0d9488", desc: "出来事が起こる" },
-  eventmasu: { name: "イベント駅", color: "#ff6d00", desc: "出来事が起こる。0.5%で田中現三郎に会える" },
-  guest: { name: "ゲスト駅", color: "#a855f7", desc: "ゲストが現れる。0.5%で田中現三郎に会える" },
+  event: { name: "イベント駅", color: "#0d9488", desc: "旅の出来事が起こる" },
+  guest: { name: "ゲスト駅", color: "#16a34a", desc: "地元の人に出会える" },
 };
 
 // 地域の中心 (天候ラベル用)
