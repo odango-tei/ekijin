@@ -32,6 +32,28 @@ export default function MapView({ game, v, children }: Props) {
   const viewRef = useRef(view);
   viewRef.current = view;
   const [selected, setSelected] = useState<number | null>(null);
+  // ピン留めした駅(端末に保存される)
+  const [pins, setPins] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem("ekijin.pins");
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return arr.filter((x) => typeof x === "number" && ST[x]);
+      }
+    } catch {
+      /* 保存データが壊れていたら無視 */
+    }
+    return [];
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("ekijin.pins", JSON.stringify(pins));
+    } catch {
+      /* 保存できない環境でも動く */
+    }
+  }, [pins]);
+  const togglePin = (id: number) =>
+    setPins((ps) => (ps.includes(id) ? ps.filter((x) => x !== id) : [...ps, id].slice(-10)));
   const animRef = useRef<number | null>(null);
   const movedRef = useRef(false);
   // ズーム倍率の範囲。kが大きいほど広い範囲が見える(ズームアウト)。
@@ -90,19 +112,49 @@ export default function MapView({ game, v, children }: Props) {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       cancelAnim();
-      const rect = el.getBoundingClientRect();
-      const mx = e.clientX - rect.left - rect.width / 2;
-      const my = e.clientY - rect.top - rect.height / 2;
       const cur = viewRef.current;
-      // deltaYを制限しないとトラックパッドの慣性で一気に最大/最小まで飛ぶ
-      const dy = Math.max(-360, Math.min(360, e.deltaY));
-      const nk = clampK(cur.k * Math.pow(1.0055, dy));
-      const wx = cur.cx + mx * cur.k;
-      const wy = cur.cy + my * cur.k;
-      setView({ cx: wx - mx * nk, cy: wy - my * nk, k: nk });
+      // Ctrl(⌘)+ホイール / ピンチはズーム
+      if (e.ctrlKey || e.metaKey) {
+        const rect = el.getBoundingClientRect();
+        const mx = e.clientX - rect.left - rect.width / 2;
+        const my = e.clientY - rect.top - rect.height / 2;
+        // deltaYを制限しないとトラックパッドの慣性で一気に最大/最小まで飛ぶ
+        const dy = Math.max(-360, Math.min(360, e.deltaY));
+        const nk = clampK(cur.k * Math.pow(1.0055, dy));
+        const wx = cur.cx + mx * cur.k;
+        const wy = cur.cy + my * cur.k;
+        setView({ cx: wx - mx * nk, cy: wy - my * nk, k: nk });
+        return;
+      }
+      // 通常のホイールは地図をスクロール(Shift+ホイールで横方向)
+      const dx = e.shiftKey ? e.deltaY : e.deltaX;
+      const dy = e.shiftKey ? 0 : e.deltaY;
+      if (!dx && !dy) return;
+      setView({ cx: cur.cx + dx * cur.k, cy: cur.cy + dy * cur.k, k: cur.k });
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    // 矢印キーでもスクロールできる
+    const onKey = (ev: KeyboardEvent) => {
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const step = 140;
+      const cur = viewRef.current;
+      let dx = 0;
+      let dy = 0;
+      if (ev.key === "ArrowLeft") dx = -step;
+      else if (ev.key === "ArrowRight") dx = step;
+      else if (ev.key === "ArrowUp") dy = -step;
+      else if (ev.key === "ArrowDown") dy = step;
+      else return;
+      ev.preventDefault();
+      cancelAnim();
+      setView({ cx: cur.cx + dx * cur.k, cy: cur.cy + dy * cur.k, k: cur.k });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
@@ -420,6 +472,17 @@ export default function MapView({ game, v, children }: Props) {
         {edges}
         {layers.suspMarks}
         {layers.stations}
+        {pins.map((id) => {
+          const pin = ST[id];
+          if (!inView(pin.x, pin.y)) return null;
+          return (
+            <g key={`pin-${id}`} transform={`translate(${pin.x} ${pin.y}) scale(${k})`} pointerEvents="none">
+              <line x1={0} y1={2} x2={0} y2={-14} stroke="#dc2626" strokeWidth={2.6} strokeLinecap="round" />
+              <circle cx={0} cy={-20} r={9} fill="#dc2626" stroke="#ffffff" strokeWidth={2.6} />
+              <circle cx={0} cy={-20} r={3} fill="#ffffff" />
+            </g>
+          );
+        })}
         {tokens}
       </svg>
 
@@ -443,8 +506,30 @@ export default function MapView({ game, v, children }: Props) {
         >
           現在地
         </button>
-        <button className="rounded-lg bg-white/90 px-2 py-2 text-xs font-bold shadow hover:bg-white" onClick={() => flyTo(WORLD.w * 0.5, WORLD.h * 0.5, Math.max(WORLD.w / size.w, WORLD.h / size.h) * 1.02)}>
-          全体
+        <button
+          className="rounded-lg bg-white/90 px-2 py-2 text-xs font-bold shadow hover:bg-white"
+          onClick={() => {
+            // 全体表示(全部を写す)はやめて、ピン留めした駅に合わせる
+            if (!pins.length) {
+              flyTo(WORLD.w * 0.5, WORLD.h * 0.5, Math.max(WORLD.w / size.w, WORLD.h / size.h) * 1.02);
+              return;
+            }
+            let x0 = Infinity;
+            let x1 = -Infinity;
+            let y0 = Infinity;
+            let y1 = -Infinity;
+            for (const id of pins) {
+              const pin = ST[id];
+              x0 = Math.min(x0, pin.x);
+              x1 = Math.max(x1, pin.x);
+              y0 = Math.min(y0, pin.y);
+              y1 = Math.max(y1, pin.y);
+            }
+            const k = clampK(Math.max((x1 - x0) / size.w, (y1 - y0) / size.h, 0.2) * 1.8);
+            flyTo((x0 + x1) / 2, (y0 + y1) / 2, k);
+          }}
+        >
+          {pins.length ? `📌 ピン${pins.length}` : "全体"}
         </button>
       </div>
 
@@ -462,6 +547,30 @@ export default function MapView({ game, v, children }: Props) {
         </div>
       </div>
 
+      {/* ピン留めした駅(タップで移動) */}
+      {pins.length > 0 && (
+        <div className="absolute bottom-2 right-2 z-10 w-36 rounded-lg bg-white/90 p-1.5 text-[11px] shadow">
+          <div className="mb-1 flex items-center justify-between font-bold text-slate-600">
+            <span>📌 ピン {pins.length}</span>
+            <button className="text-slate-400 hover:text-rose-600" onClick={() => setPins([])}>
+              全解除
+            </button>
+          </div>
+          <div className="thin-scroll max-h-24 space-y-0.5 overflow-y-auto pr-0.5">
+            {pins.map((id) => (
+              <div key={id} className="flex items-center gap-1">
+                <button className="flex-1 truncate text-left font-semibold text-slate-700 hover:underline" onClick={() => flyTo(ST[id].x, ST[id].y, Math.min(viewRef.current.k, 0.45))}>
+                  {ST[id].name}
+                </button>
+                <button className="shrink-0 text-slate-400 hover:text-rose-600" onClick={() => togglePin(id)}>
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 駅情報 */}
       {selSt && (
         <div className="pop-in absolute left-3 top-3 w-64 rounded-xl bg-white/95 p-3 text-sm shadow-lg">
@@ -473,9 +582,17 @@ export default function MapView({ game, v, children }: Props) {
                 {selSt.underground ? " / 地下" : ""}
               </div>
             </div>
-            <button className="text-xs text-slate-500 hover:text-slate-800" onClick={() => setSelected(null)}>
-              閉じる
-            </button>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <button className="text-xs text-slate-500 hover:text-slate-800" onClick={() => setSelected(null)}>
+                閉じる
+              </button>
+              <button
+                className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${pins.includes(selSt.id) ? "bg-rose-500 text-white" : "bg-slate-200 text-slate-700 hover:bg-slate-300"}`}
+                onClick={() => togglePin(selSt.id)}
+              >
+                {pins.includes(selSt.id) ? "📌 ピン解除" : "📌 ピン留め"}
+              </button>
+            </div>
           </div>
           <div className="mt-1.5 flex flex-wrap gap-1">
             {selSt.lines
