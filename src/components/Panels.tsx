@@ -293,27 +293,64 @@ export function ActionPanel({ game }: { game: Game; v: number }) {
     );
   }
 
+  // ゲスト・イベントキャラとの会話はノベルゲーム風の全画面で見せる
   if (pend.kind === "chara") {
     return (
-      <div className={box} style={style}>
-        <div className="flex items-center gap-3">
-          <img src={pend.image} alt={pend.name} className="h-20 w-20 shrink-0 rounded-xl border-2 border-amber-300 bg-white object-contain p-1" />
-          <div className="min-w-0">
-            <div className="text-sm font-black text-slate-800">{pend.name}</div>
-            <div className="mt-0.5 whitespace-pre-line text-xs leading-4 text-slate-600">{pend.text}</div>
+      <div className="fixed inset-0 z-40 flex flex-col bg-slate-900">
+        <div className="relative flex flex-1 items-end justify-center overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-b from-sky-800 via-slate-800 to-slate-950" />
+          <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-slate-950 to-transparent" />
+          <img
+            src={pend.image}
+            alt={pend.name}
+            className="pop-in relative mb-1 max-h-[46vh] max-w-[72vw] object-contain drop-shadow-2xl"
+          />
+        </div>
+        <div className="relative px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <div className="mx-auto w-full max-w-2xl">
+            <div className="inline-block rounded-t-lg border-2 border-b-0 border-amber-300 bg-slate-800 px-4 py-1 text-sm font-black tracking-wide text-amber-200">
+              {pend.name}
+            </div>
+            <div className="rounded-lg rounded-tl-none border-2 border-amber-300 bg-slate-900/95 p-3.5 shadow-2xl">
+              <p className="whitespace-pre-line text-[13px] leading-6 text-white sm:text-sm">{pend.text}</p>
+            </div>
+            <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+              {pend.options.map((o) => (
+                <button
+                  key={o.id}
+                  onClick={() => game.answer(o.id)}
+                  className="rounded-lg border-2 border-amber-300/80 bg-amber-50 px-3 py-2 text-left transition hover:border-amber-400 hover:bg-amber-100"
+                >
+                  <div className="text-[13px] font-bold text-slate-900">{o.label}</div>
+                  {o.sub && <div className="text-[11px] text-slate-600">{o.sub}</div>}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-        <div className="mt-2 space-y-1">
-          {pend.options.map((o) => (
-            <button
-              key={o.id}
-              onClick={() => game.answer(o.id)}
-              className="w-full rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-left hover:bg-amber-100"
-            >
-              <div className="text-sm font-bold">{o.label}</div>
-              {o.sub && <div className="text-[11px] text-slate-500">{o.sub}</div>}
-            </button>
-          ))}
+      </div>
+    );
+  }
+
+  // イベント駅の出来事も全画面のシーンで見せる
+  if (pend.kind === "scene") {
+    return (
+      <div
+        className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/95 p-4"
+        onClick={() => game.answer(null)}
+      >
+        <div className="pop-in w-full max-w-xl">
+          <div className="text-center text-6xl drop-shadow-lg">{pend.emoji}</div>
+          <div className="mt-4 rounded-2xl border-2 border-amber-300/70 bg-slate-900 p-5 shadow-2xl">
+            <div className="text-[11px] font-black tracking-[0.2em] text-amber-300">{pend.title}</div>
+            <p className="mt-2 whitespace-pre-line text-[13px] leading-7 text-white sm:text-sm">{pend.text}</p>
+          </div>
+          <button
+            onClick={() => game.answer(null)}
+            className="mt-3 w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-slate-900 hover:bg-amber-300"
+          >
+            次へ ▸
+          </button>
         </div>
       </div>
     );
