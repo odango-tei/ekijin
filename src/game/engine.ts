@@ -1158,6 +1158,27 @@ export class Game {
         this.emit();
         break;
       }
+      case "paintRandom": {
+        const pool = ST.filter((s2) => this.s.owner[s2.id] !== p.id && s2.id !== p.pos);
+        const got: number[] = [];
+        for (let i = 0; i < eff.count && pool.length; i++) {
+          const k = Math.floor(Math.random() * pool.length);
+          const id = pool.splice(k, 1)[0].id;
+          this.paint(p, id);
+          got.push(id);
+        }
+        if (!got.length) {
+          await this.say(`${g.name}「ごめんね、登録できる駅がなかった」`, 1600);
+          break;
+        }
+        await this.say(
+          `${g.name}が遠くの駅をスキャン……${got.map((id) => ST[id].name).join("・")}を獲得した！`,
+          1900,
+        );
+        this.focus(got[0]);
+        this.emit();
+        break;
+      }
       case "warpNear": {
         let dest = -1;
         let best = Infinity;
