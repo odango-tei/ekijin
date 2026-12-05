@@ -17,6 +17,9 @@ export type GuestEffect =
   | { kind: "warpNear"; target: "item" | "tourism" } // 最寄りの駅へ連れて行ってもらい、その駅を獲得
   | { kind: "warpRandom" } // ランダムな駅まで散歩
   | { kind: "buyFor"; id: ItemId; price: number } // 定価より安く売ってもらう
+  | { kind: "sell" } // 手持ちの一番高いカードを買い取ってもらう
+  | { kind: "fixedDice"; value: number } // 次に振るサイコロの目を固定する
+  | { kind: "lottery"; cost: number; chance: number; prize: number } // くじを買う
   | { kind: "rest"; stamina: number } // 体力は回復するが次の手番は休み
   | { kind: "nothing" };
 
@@ -65,15 +68,15 @@ export const GUESTS: Guest[] = [
     ],
   },
   {
-    name: "駅長さん",
-    emoji: "👨‍✈️",
-    color: "#a8c8e8",
-    line: "「よく来たな。今日はいいことあるぞ」",
-    image: avatar("👨‍✈️", "#a8c8e8"),
+    name: "駅前の占い師",
+    emoji: "🔮",
+    color: "#c8b8e8",
+    line: "「今日の運勢、見てあげようか」",
+    image: avatar("🔮", "#c8b8e8"),
     options: [
-      { label: "構内の案内をしてもらう", sub: "最寄りのアイテム駅へ連れて行ってもらい、その駅を獲得", effect: { kind: "warpNear", target: "item" } },
-      { label: "駅長手当を分けてもらう", sub: "5,000〜15,000円", effect: { kind: "money", min: 5000, max: 15000 } },
-      { label: "忘れ物のカードをもらう", sub: "ランダムなカード1枚", effect: { kind: "card" } },
+      { label: "今日の運勢を占ってもらう", sub: "次に振るサイコロの目が6になる", effect: { kind: "fixedDice", value: 6 } },
+      { label: "当たるという宝くじを買う", sub: "1,000円で購入。3割の確率で30,000円", effect: { kind: "lottery", cost: 1000, chance: 0.3, prize: 30000 } },
+      STAMINA_OPT("厄払いをしてもらう", 20, 30),
     ],
   },
   {
@@ -119,7 +122,7 @@ export const GUESTS: Guest[] = [
     options: [
       { label: "急行鉄道乗車券をまけてもらう", sub: "15,000円で購入(定価20,000円)", effect: { kind: "buyFor", id: "express", price: 15000 } },
       { label: "グリーン車乗車券をまけてもらう", sub: "9,000円で購入(定価12,000円)", effect: { kind: "buyFor", id: "green", price: 9000 } },
-      { label: "売上の一部を分けてもらう", sub: "2,000〜8,000円", effect: { kind: "money", min: 2000, max: 8000 } },
+      { label: "使わないカードを買い取ってもらう", sub: "手持ちで一番高いカードを定価で買い取ってもらう", effect: { kind: "sell" } },
     ],
   },
   {
