@@ -21,9 +21,11 @@ export type ItemId =
   | "green"
   | "express"
   | "randomwarp"
-  | "swapcard";
+  | "swapcard"
+  | "okinawa"
+  | "mamorigami";
 
-export type ItemKind = "warp" | "ride" | "attack" | "heal" | "figure" | "gain" | "boost" | "dice";
+export type ItemKind = "warp" | "ride" | "attack" | "heal" | "figure" | "gain" | "boost" | "dice" | "trip" | "guard";
 
 export interface ItemDef {
   id: ItemId;
@@ -60,6 +62,9 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   express: { id: "express", name: "急行鉄道乗車券", price: 20000, kind: "dice", power: 3, desc: "このターンのサイコロが3個になる(3個の合計だけ進める)" },
   randomwarp: { id: "randomwarp", name: "ワープカード", price: 15000, kind: "warp", desc: "全国の駅からランダムに選ばれた駅へワープする" },
   swapcard: { id: "swapcard", name: "交換カード", price: 40000, kind: "attack", desc: "指定した相手と、現在地と所有駅をすべて入れ替える" },
+  okinawa: { id: "okinawa", name: "沖縄旅行券", price: 30000, kind: "trip", desc: "那覇空港へワープして、3ターンだけ沖縄に滞在する(沖縄の駅では臨時収入がたくさん入る)" },
+  // カード駅(カード売場)で売られる。値段は高いが、自陣を守れる
+  mamorigami: { id: "mamorigami", name: "守神カード", price: 60000, kind: "guard", power: 2, desc: "2ターンの間、自陣のマスを踏まれても塗り替えられない" },
 };
 
 export const CARD_IDS: ItemId[] = [
@@ -67,6 +72,7 @@ export const CARD_IDS: ItemId[] = [
   "express",
   "randomwarp",
   "swapcard",
+  "okinawa",
   "tsukin",
   "shinkansen",
   "taxi",
@@ -76,6 +82,7 @@ export const CARD_IDS: ItemId[] = [
   "social",
   "zouzei",
   "okane",
+  "mamorigami",
 ];
 
 export const FIGURE_IDS: ItemId[] = ["fig1", "fig2", "fig3"];
