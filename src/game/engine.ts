@@ -98,6 +98,7 @@ export interface Player {
   money: number;
   stamina: number;
   items: ItemId[];
+  remote?: boolean; // オンライン対戦で別端末から操作する人
   slow: boolean;
   skip: boolean;
   boost: number; // エナジードリンク: 残りターン数(サイコロ+2)
@@ -126,13 +127,21 @@ export type Prompt =
 
 export type Act = { type: "roll" } | { type: "item"; id: ItemId };
 
+export interface OnlineCfg {
+  code: string;
+  host: boolean;
+  mySeat: number;
+  names: string[]; // seat順のプレイヤー名
+}
+
 export interface GameConfig {
-  mode: "solo" | "hotseat";
+  mode: "solo" | "hotseat" | "online";
   cpuCount?: number; // solo時のCPU人数(1〜31)。未指定は3
   rounds: number;
   minutes: number;
   speed: number;
   startMonth?: number; // 開始する月(季節)。デフォルト6月(夏・梅雨)
+  online?: OnlineCfg;
 }
 
 export interface GameState {
@@ -147,6 +156,7 @@ export interface GameState {
   suspensions: Suspension[];
   log: string[];
   pending: Prompt | null;
+  pendingNonce?: string;
   sign: { key: number; station: number; line: number; pid: number } | null;
   dice: { values: number[]; rolling: boolean } | null;
   msg: string | null;
@@ -185,6 +195,14 @@ export class Game {
   onChange: (() => void) | null = null;
   private dead = false;
   private resolver: ((v: unknown) => void) | null = null;
+  // オンライン対戦: ホスト側の通知先 / 参加者側の回答送信
+  onlineHost?: {
+    publish: (snapshot: unknown) => void;
+    askRemote: (seat: number, prompt: Prompt, nonce: string) => Promise<unknown>;
+  };
+  onlineAnswer?: (nonce: string, payload: unknown) => void;
+  private lastPublish = 0;
+  private publishTimer: ReturnType<typeof setTimeout> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private focusN = 0;
   private signN = 0;
@@ -193,7 +211,9 @@ export class Game {
   constructor(cfg: GameConfig) {
     this.cfg = cfg;
     const cpuCount = Math.max(1, Math.min(31, cfg.cpuCount ?? 3));
-    const nPlayers = cfg.mode === "hotseat" ? 4 : 1 + cpuCount; // CPU1〜CPU31まで選べる
+    const onlineNames = cfg.online?.names ?? [];
+    const nPlayers =
+      cfg.mode === "online" ? Math.max(2, onlineNames.length) : cfg.mode === "hotseat" ? 4 : 1 + cpuCount; // CPU1〜CPU31まで選べる
     // スタート駅は全国の駅から完全ランダム(沖縄は本土の鉄道網と繋がっていないため除外)
     // 北海道を含む全47都道府県(沖縄以外)の駅が候補になる
     const startPool = ST.filter((x) => x.pref !== "47");
@@ -204,11 +224,21 @@ export class Game {
     const starts: number[] = startPool.slice(0, nPlayers).map((x) => x.id);
     const players: Player[] = PLAYER_STYLES.slice(0, nPlayers).map((st, i) => ({
       id: i,
-      name: cfg.mode === "hotseat" ? `プレイヤー${i + 1}` : i === 0 ? "あなた" : `CPU${i}`,
+      name:
+        cfg.mode === "online"
+          ? i === 0
+            ? onlineNames[0] || "ホスト"
+            : onlineNames[i] || `プレイヤー${i + 1}`
+          : cfg.mode === "hotseat"
+            ? `プレイヤー${i + 1}`
+            : i === 0
+              ? "あなた"
+              : `CPU${i}`,
       colorName: st.colorName,
       color: st.color,
       text: st.text,
-      cpu: cfg.mode !== "hotseat" && i !== 0,
+      cpu: cfg.mode === "online" ? false : cfg.mode !== "hotseat" && i !== 0,
+      remote: cfg.mode === "online" ? i !== 0 : false,
       pos: starts[i],
       prev: -1,
       arrLine:
@@ -257,6 +287,66 @@ export class Game {
   emit() {
     this.s.v++;
     this.onChange?.();
+    if (this.onlineHost) this.schedulePublish();
+  }
+
+  // 盤面の公開は最短500ms間隔にする(毎tick送らない)
+  private schedulePublish() {
+    if (this.publishTimer) return;
+    const wait = Math.max(0, 500 - (Date.now() - this.lastPublish));
+    this.publishTimer = setTimeout(() => {
+      this.publishTimer = null;
+      if (this.dead || !this.onlineHost) return;
+      this.lastPublish = Date.now();
+      try {
+        this.onlineHost.publish(this.snapshot());
+      } catch {
+        /* 通信失敗は無視して次の機会に送る */
+      }
+    }, wait);
+  }
+
+  snapshot() {
+    // 盤面の共有用データ(描画に必要な状態すべて)
+    return {
+      v: this.s.v,
+      phase: this.s.phase,
+      round: this.s.round,
+      maxRounds: this.s.maxRounds,
+      current: this.s.current,
+      day: this.s.day,
+      owner: this.s.owner,
+      players: this.s.players,
+      weather: this.s.weather,
+      suspensions: this.s.suspensions,
+      log: this.s.log,
+      pending: this.s.pending,
+      pendingNonce: this.s.pendingNonce,
+      sign: this.s.sign,
+      dice: this.s.dice,
+      msg: this.s.msg,
+      moveLeft: this.s.moveLeft,
+      focus: this.s.focus,
+      speed: this.s.speed,
+      timeLeft: this.s.timeLeft,
+      timeUp: this.s.timeUp,
+      windCount: this.s.windCount,
+    };
+  }
+
+  // 参加者側: ホストから受け取った盤面を反映する
+  applySnapshot(snap: Record<string, unknown>) {
+    if (!snap) return;
+    this.s = { ...this.s, ...(snap as unknown as GameState) };
+    this.onChange?.();
+  }
+
+  get mySeat() {
+    return this.cfg.online?.mySeat ?? 0;
+  }
+
+  get isViewer() {
+    return !!this.cfg.online && !this.cfg.online.host;
   }
 
   log(m: string) {
@@ -282,6 +372,18 @@ export class Game {
   ask<T>(p: Prompt): Promise<T> {
     this.s.pending = p;
     this.emit();
+    if (this.onlineHost && this.s.players[p.pid]?.remote) {
+      const nonce = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      this.s.pendingNonce = nonce;
+      this.emit();
+      return this.onlineHost.askRemote(p.pid, p, nonce).then((v) => {
+        if (this.dead) throw new Dead();
+        this.s.pending = null;
+        this.s.pendingNonce = undefined;
+        this.emit();
+        return v as T;
+      });
+    }
     return new Promise<T>((res, rej) => {
       this.resolver = (v) => {
         if (this.dead) rej(new Dead());
@@ -291,6 +393,14 @@ export class Game {
   }
 
   answer(v: unknown) {
+    // オンラインの参加者: 自分の回答はホストへ送る
+    if (this.cfg.online && !this.cfg.online.host) {
+      const nonce = this.s.pendingNonce;
+      if (nonce && this.onlineAnswer) this.onlineAnswer(nonce, v);
+      this.s.pending = null;
+      this.emit();
+      return;
+    }
     const r = this.resolver;
     this.resolver = null;
     this.s.pending = null;
@@ -305,6 +415,7 @@ export class Game {
 
   destroy() {
     this.dead = true;
+    if (this.publishTimer) clearTimeout(this.publishTimer);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     const r = this.resolver;

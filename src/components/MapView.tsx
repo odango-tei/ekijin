@@ -541,7 +541,7 @@ export default function MapView({ game, v, children }: Props) {
           className="rounded-lg bg-white/90 px-2 py-2 text-xs font-bold shadow hover:bg-white"
           onClick={() => {
             // soloでは「あなた」の現在地へ(hotseatは手番の人)。ズームアウトしすぎていたら寄る
-            const p = game.cfg.mode === "solo" ? s.players[0] : s.players[s.current];
+            const p = game.cfg.mode === "online" ? s.players[game.mySeat] : game.cfg.mode === "solo" ? s.players[0] : s.players[s.current];
             const st = ST[p.pos];
             const cur = viewRef.current;
             flyTo(st.x, st.y, Math.min(cur.k, 0.6));

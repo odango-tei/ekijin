@@ -147,7 +147,7 @@ function PlayerCard({ game, p }: { game: Game; p: Player }) {
 export function PlayerCards({ game }: { game: Game; v: number }) {
   const s = game.s;
   const many = s.players.length > 6; // 人数が多い時は一覧をコンパクトにする
-  const me = game.cfg.mode === "solo" ? s.players[0] : s.players[s.current];
+  const me = game.cfg.mode === "online" ? s.players[game.mySeat] : game.cfg.mode === "solo" ? s.players[0] : s.players[s.current];
   if (!many) {
     return (
       <div className="space-y-1.5">
@@ -221,6 +221,17 @@ export function ActionPanel({ game }: { game: Game; v: number }) {
           <span className="h-2.5 w-2.5 animate-pulse rounded-full" style={{ background: cur.color }} />
           {cur.name}({cur.colorName})が行動中
         </div>
+      </div>
+    );
+  }
+
+  // オンライン対戦: 他の人の操作待ちのときは選択肢を出さない
+  if (game.cfg.mode === "online" && pend.pid !== game.mySeat) {
+    const who = s.players[pend.pid];
+    return (
+      <div className={box} style={style}>
+        <div className="text-sm font-bold">{who?.name ?? "他の人"}さんの選択待ち…</div>
+        <div className="mt-1 text-[11px] text-slate-500">相手の画面で選ぶと自動で進みます</div>
       </div>
     );
   }

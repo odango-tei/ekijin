@@ -29,7 +29,7 @@ function Choice<T extends string | number>({
   );
 }
 
-export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void }) {
+export default function Setup({ onStart, onOnline }: { onStart: (cfg: GameConfig) => void; onOnline: () => void }) {
   const [mode, setMode] = useState<"solo" | "hotseat">("solo");
   const [cpuCount, setCpuCount] = useState(3); // CPU1〜31人まで選択可
   const [rounds, setRounds] = useState(15);
@@ -79,6 +79,12 @@ export default function Setup({ onStart }: { onStart: (cfg: GameConfig) => void 
                   { v: "hotseat", label: "4人交代制" },
                 ]}
               />
+              <button
+                onClick={onOnline}
+                className="mt-2 w-full rounded-lg border-2 border-emerald-600 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700 hover:bg-emerald-100"
+              >
+                オンライン対戦(ルーム / フリー)
+              </button>
             </div>
             {mode === "solo" && (
               <div>
