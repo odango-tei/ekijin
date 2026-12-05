@@ -4,6 +4,7 @@ import {
   PREFS,
   PREF_INDEX,
   ST,
+  STATION_BY_NAME,
   TOURISM,
   kmBetween,
   type Pref,
@@ -104,6 +105,9 @@ export interface Player {
   boost: number; // エナジードリンク: 残りターン数(サイコロ+2)
   ride: boolean; // 新幹線乗車券使用中: このターンは新幹線(有料路線)に乗れる
   diceCount?: number; // グリーン車/急行券: このターンのサイコロの個数
+  oki?: number; // 沖縄旅行券: 沖縄に滞在している残りターン数
+  okiBack?: number; // 沖縄旅行から戻る駅
+  guard?: number; // 守神カード: 自陣を塗り返されない残りターン数
 }
 
 export interface Suspension {
@@ -181,6 +185,10 @@ interface NextOpt {
 }
 
 export const yen = (n: number) => `${Math.round(n).toLocaleString("ja-JP")}円`;
+// 沖縄旅行券: 那覇空港へ飛び、3ターンだけ沖縄(ゆいレール)を巡る
+export const OKI_PREF: Pref = "47";
+export const NAHA_AIRPORT = STATION_BY_NAME.get("那覇空港") ?? -1;
+export const OKI_TRIP_TURNS = 3;
 const rint = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1));
 const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
@@ -439,6 +447,9 @@ export class Game {
   }
 
   paint(p: Player, id: number) {
+    const cur = this.s.owner[id];
+    // 守神カードを使っている人のマスは、踏まれても塗り替えられない
+    if (cur >= 0 && cur !== p.id && (this.s.players[cur]?.guard ?? 0) > 0) return;
     this.s.owner[id] = p.id;
   }
 
@@ -591,6 +602,8 @@ export class Game {
     this.log("偏西風の影響で、天候が西から東へ移動した。");
     PREFS.forEach((pf, i) => {
       if (nw[i] !== 3 || Math.random() > 0.45) return;
+      // 沖縄旅行中の人がいる間は、その県の路線を止めない(島から出られなくなるため)
+      if (this.s.players.some((pl) => pl.oki !== undefined && ST[pl.pos].pref === pf.id)) return;
       const cands: { line: number; w: number }[] = [];
       for (const l of LN) {
         if (l.underground || l.transfer || l.paid) continue; // 新幹線は運休しない
@@ -808,9 +821,35 @@ export class Game {
       this.log(`${p.name}の体力が尽きた。次の手番は休養となる。`);
     }
     if (p.boost > 0) p.boost--;
+    // 守神カード: 守りが切れるまでの残りターン
+    if (p.guard && p.guard > 0) p.guard--;
     p.ride = false; // 新幹線乗車券の効力はそのターン限り
+    // 沖縄旅行: 3ターン過ぎたら元の駅へ帰る
+    if (p.oki !== undefined) {
+      p.oki -= 1;
+      if (p.oki <= 0) await this.okiReturn(p);
+    }
     this.emit();
     await this.sleep(300);
+  }
+
+  // 沖縄旅行の終わり: 旅行券を使った駅へ戻る
+  async okiReturn(p: Player) {
+    const back = p.okiBack;
+    p.oki = undefined;
+    p.okiBack = undefined;
+    if (back === undefined || back < 0 || ST[p.pos].pref !== OKI_PREF) {
+      await this.say(`${p.name}は沖縄旅行を終えた。`, 1400);
+      return;
+    }
+    p.prev = -1;
+    p.pos = back;
+    p.arrLine = this.defaultLine(back);
+    this.focus(back);
+    this.emit();
+    await this.sleep(500);
+    await this.say(`${p.name}は${OKI_TRIP_TURNS}ターンの沖縄旅行を終えて、${ST[back].name}へ帰ってきた。`, 1900);
+    await this.showSign(p, false);
   }
 
   // ---------- 駅の効果 ----------
@@ -832,6 +871,11 @@ export class Game {
     const st = ST[p.pos];
     const nm = p.name;
     const base = st.name.replace(/（[^）]*）$/, "");
+    // 沖縄旅行中は、沖縄の駅ならではの過ごし方になる
+    if (p.oki !== undefined && st.pref === OKI_PREF) {
+      await this.okinawaStation(p);
+      return;
+    }
     switch (st.type) {
       case "labor": {
         const tbl = {
@@ -889,6 +933,19 @@ export class Game {
         await this.guestAt(p);
         break;
     }
+  }
+
+  // 沖縄旅行中の駅: 旅先ではお金がたくさん入り、イベント駅では限定ショップが開く
+  async okinawaStation(p: Player) {
+    const st = ST[p.pos];
+    const nm = p.name;
+    const bonus = 50000; // 沖縄の駅はどこでも臨時収入が大きい
+    p.money += bonus;
+    this.changeStamina(p, 8);
+    await this.say(
+      `${nm}は沖縄の${st.name}を満喫した。旅先の臨時収入${yen(bonus)}、体力+8！`,
+      1700,
+    );
   }
 
   // イベント駅: ノベルゲーム風の全画面シーンで出来事を見せる
@@ -1136,25 +1193,29 @@ export class Game {
 
   // ---------- 買い物 ----------
   async shop(p: Player, stock: ItemId[], title: string) {
+    // 店頭在庫はこの来店限り。買った物は棚から消える(同じ物を連続で買い込めない)
+    const list = [...stock];
     if (p.cpu) {
       let bought = 0;
       while (bought < 2) {
-        const id = this.cpuBuy(p, stock);
+        const id = this.cpuBuy(p, list);
         if (!id) break;
         p.money -= ITEMS[id].price;
         p.items.push(id);
+        list.splice(list.indexOf(id), 1);
         bought++;
         await this.say(`${p.name}は${ITEMS[id].name}を購入した。`, 900);
       }
       return;
     }
     for (;;) {
-      const id = await this.ask<ItemId | null>({ kind: "shop", pid: p.id, title, stock });
+      const id = await this.ask<ItemId | null>({ kind: "shop", pid: p.id, title, stock: list });
       if (!id) break;
       const def = ITEMS[id];
       if (p.money < def.price || p.items.length >= MAX_ITEMS) continue;
       p.money -= def.price;
       p.items.push(id);
+      list.splice(list.indexOf(id), 1);
       this.log(`${p.name}は${def.name}を${yen(def.price)}で購入した。`);
       this.emit();
     }
@@ -1162,13 +1223,15 @@ export class Game {
 
   cpuBuy(p: Player, stock: ItemId[]): ItemId | null {
     if (p.items.length >= MAX_ITEMS) return null;
-    const prio: ItemId[] = ["raiokoshi", "onigiri", "pan", "energy", "shinkansen", "swapcard", "express", "green", "zouzei", "okane", "rukei", "tsukin", "social", "randomwarp", "taxi", "supertaxi", "airport", "fig1", "fig2", "fig3"];
+    const prio: ItemId[] = ["raiokoshi", "onigiri", "pan", "energy", "mamorigami", "okinawa", "shinkansen", "swapcard", "express", "green", "zouzei", "okane", "rukei", "tsukin", "social", "randomwarp", "taxi", "supertaxi", "airport", "fig1", "fig2", "fig3"];
     for (const id of prio) {
       if (!stock.includes(id)) continue;
       const def = ITEMS[id];
       if (def.kind === "figure" && (p.money < 40000 || Math.random() > 0.3 || this.figureCount(p) >= 3)) continue;
       if (def.kind === "heal" && p.stamina > 85) continue;
       if (def.kind === "boost" && p.boost > 0) continue;
+      if (def.kind === "guard" && (p.guard ?? 0) > 0) continue;
+      if (def.kind === "trip" && p.oki !== undefined) continue;
       if (p.items.filter((i) => i === id).length >= 2) continue;
       if (p.money - def.price < 12000) continue;
       if (Math.random() < 0.7) return id;
@@ -1245,6 +1308,29 @@ export class Game {
         p.boost = 3;
         await this.say(`${nm}は${def.name}を飲んだ。3ターンの間サイコロ+2！`);
         return "used";
+      case "guard":
+        this.consume(p, id);
+        // 使用したターンも数えて減るので+1しておく(実質2ターン分の守り)
+        p.guard = (def.power ?? 2) + 1;
+        await this.say(`${nm}は${def.name}を貼った。${def.power ?? 2}ターンの間、自陣のマスを踏まれても塗り替えられない！`, 1800);
+        return "used";
+      case "trip": {
+        // 沖縄旅行券: 那覇空港へワープして、そこから3ターンだけ沖縄で過ごす
+        if (NAHA_AIRPORT < 0) return "none";
+        this.consume(p, id);
+        p.okiBack = p.pos;
+        p.oki = OKI_TRIP_TURNS;
+        await this.say(`${nm}は${def.name}を使った！ 那覇空港へ飛び、${OKI_TRIP_TURNS}ターンの沖縄旅行が始まった！`, 2000);
+        p.prev = -1;
+        p.pos = NAHA_AIRPORT;
+        p.arrLine = this.defaultLine(NAHA_AIRPORT);
+        this.paint(p, NAHA_AIRPORT);
+        this.focus(NAHA_AIRPORT);
+        this.emit();
+        await this.sleep(600);
+        await this.arrive(p);
+        return "end";
+      }
       case "ride":
         this.consume(p, id);
         p.ride = true;
@@ -1425,6 +1511,8 @@ export class Game {
       const lead = [...others].sort((a, b) => this.count(b.id) - this.count(a.id))[0];
       if (this.count(lead.id) >= mine) return { type: "item", id: "rukei" };
     }
+    if (has("mamorigami") && (p.guard ?? 0) === 0 && mine >= 5 && Math.random() < 0.5) return { type: "item", id: "mamorigami" };
+    if (has("okinawa") && p.oki === undefined && Math.random() < 0.35) return { type: "item", id: "okinawa" };
     if (has("swapcard") && Math.random() < 0.45) {
       const lead = [...others].sort((a, b) => this.count(b.id) - this.count(a.id))[0];
       if (this.count(lead.id) > mine) return { type: "item", id: "swapcard" };
