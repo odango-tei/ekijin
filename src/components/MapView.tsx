@@ -19,6 +19,18 @@ interface View {
   k: number;
 }
 
+// エッジの実長(地図座標)をキャッシュ。画面上で短すぎる線は省いて軽くする
+const EDGE_LEN = new WeakMap<object, number>();
+function edgeLen(e: { pts: [number, number][] }): number {
+  let v = EDGE_LEN.get(e);
+  if (v === undefined) {
+    v = 0;
+    for (let i = 1; i < e.pts.length; i++) v += Math.hypot(e.pts[i][0] - e.pts[i - 1][0], e.pts[i][1] - e.pts[i - 1][1]);
+    EDGE_LEN.set(e, v);
+  }
+  return v;
+}
+
 function polyPath(pts: [number, number][]): string {
   return pts.map((p, i) => `${i ? "L" : "M"}${p[0]} ${p[1]}`).join(" ") + " Z";
 }
@@ -285,10 +297,17 @@ export default function MapView({ game, v, children }: Props) {
   const suspKey = s.suspensions.map((x) => `${x.line}${x.pref}`).join(",");
   const viewKey = `${view.cx.toFixed(1)},${view.cy.toFixed(1)},${k},${size.w},${size.h}`;
   const edges = useMemo(() => {
+    const far = k > 2.5; // 日本全体が見えるくらいまで引いた状態
+    const mid = k > 1.2;
     const edgeEls = EDGES.filter((e) => {
       let mnx = Infinity, mxx = -Infinity, mny = Infinity, mxy = -Infinity;
       for (const p of e.pts) { if (p[0] < mnx) mnx = p[0]; if (p[0] > mxx) mxx = p[0]; if (p[1] < mny) mny = p[1]; if (p[1] > mxy) mxy = p[1]; }
-      return mxx >= vx0 && mnx <= vx1 && mxy >= vy0 && mny <= vy1;
+      if (!(mxx >= vx0 && mnx <= vx1 && mxy >= vy0 && mny <= vy1)) return false;
+      // 画面上でほぼ点にしかならない短い線は描かない
+      if (edgeLen(e) / k < (far ? 0.9 : mid ? 0.9 : 0.4)) return false;
+      // ズームアウト時は主要路線(駅数の多い路線)だけ残す
+      if (far && !e.lines.some((l) => !LN[l].transfer && LN[l].stations.length >= 40)) return false;
+      return true;
     }).map((e, idx) => {
       const d = e.pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
       const real = e.lines.filter((l) => !LN[l].transfer);
@@ -296,6 +315,13 @@ export default function MapView({ game, v, children }: Props) {
       if (real.length === 0) {
         return (
           <path key={idx} d={d} fill="none" stroke="#6b7280" strokeWidth={2} strokeDasharray="2 3" vectorEffect="non-scaling-stroke" />
+        );
+      }
+      if (mid) {
+        // 引いた状態では路線を1本の線だけで描く(要素数を大幅に減らす)
+        const l = real[0];
+        return (
+          <path key={idx} d={d} fill="none" stroke={LN[l].color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         );
       }
       const widths = [5, 3, 1.6];
@@ -318,6 +344,14 @@ export default function MapView({ game, v, children }: Props) {
     return edgeEls;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suspKey, viewKey]);
+
+  // 所有駅や駒の位置が変わった時だけ駅レイヤーを作り直す(毎tickの再生成を避けて軽くする)
+  const ownerSig = useMemo(() => {
+    let h = 0;
+    for (const o of s.owner) h = (h * 31 + o) | 0;
+    return h;
+  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  const posKey = s.players.map((p) => p.pos).join(",");
 
   const layers = useMemo(() => {
     const cand = new Set(candKey ? candKey.split(",").map(Number) : []);
@@ -355,7 +389,16 @@ export default function MapView({ game, v, children }: Props) {
     // 駅と名前
     const occupied = new Set<string>();
     const playerPos = new Set(s.players.map((p) => p.pos));
-    const order = ST.filter((st) => inView(st.x, st.y)).sort((a, b) => {
+    // ズームアウトして全体が見える状態では、主要駅(乗換駅)だけに絞って描画を軽くする
+    const minHub = k > 1.2 ? 2 : 1; // 引いた状態では乗換駅(2路線以上)のみ
+    const order = ST.filter((st) => {
+      if (!inView(st.x, st.y)) return false;
+      if (cand.has(st.id) || playerPos.has(st.id)) return true;
+      const hub = st.lines.filter((l) => !LN[l].transfer).length;
+      if (hub < minHub) return false;
+      // 中間ズームでは空港駅・観光駅も残す
+      return true;
+    }).sort((a, b) => {
       const pa = (cand.has(a.id) ? 100 : 0) + (playerPos.has(a.id) ? 90 : 0) + a.lines.filter((l) => !LN[l].transfer).length * 5 + (a.type === "tourism" ? 2 : 0);
       const pb = (cand.has(b.id) ? 100 : 0) + (playerPos.has(b.id) ? 90 : 0) + b.lines.filter((l) => !LN[l].transfer).length * 5 + (b.type === "tourism" ? 2 : 0);
       return pb - pa || a.id - b.id;
@@ -410,7 +453,7 @@ export default function MapView({ game, v, children }: Props) {
 
     return { prefLabels, suspMarks, stations };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [v, k, candKey, viewKey]);
+  }, [ownerSig, posKey, k, candKey, viewKey]);
 
   // プレイヤー駒
   const tokens = (() => {
@@ -509,28 +552,35 @@ export default function MapView({ game, v, children }: Props) {
         <button
           className="rounded-lg bg-white/90 px-2 py-2 text-xs font-bold shadow hover:bg-white"
           onClick={() => {
-            // 全体表示(全部を写す)はやめて、ピン留めした駅に合わせる
-            if (!pins.length) {
-              flyTo(WORLD.w * 0.5, WORLD.h * 0.5, Math.max(WORLD.w / size.w, WORLD.h / size.h) * 1.02);
-              return;
-            }
-            let x0 = Infinity;
-            let x1 = -Infinity;
-            let y0 = Infinity;
-            let y1 = -Infinity;
-            for (const id of pins) {
-              const pin = ST[id];
-              x0 = Math.min(x0, pin.x);
-              x1 = Math.max(x1, pin.x);
-              y0 = Math.min(y0, pin.y);
-              y1 = Math.max(y1, pin.y);
-            }
-            const k = clampK(Math.max((x1 - x0) / size.w, (y1 - y0) / size.h, 0.2) * 1.8);
-            flyTo((x0 + x1) / 2, (y0 + y1) / 2, k);
+            // 全体表示。ズームアウト中は主要駅のみ描画するので軽い
+            flyTo(WORLD.w * 0.5, WORLD.h * 0.5, Math.max(WORLD.w / size.w, WORLD.h / size.h) * 1.02);
           }}
         >
-          {pins.length ? `📌 ピン${pins.length}` : "全体"}
+          全体
         </button>
+        {pins.length > 0 && (
+          <button
+            className="rounded-lg bg-rose-500 px-2 py-2 text-xs font-bold text-white shadow hover:bg-rose-400"
+            onClick={() => {
+              // ピン留めした駅がすべて入る位置・倍率へ
+              let x0 = Infinity;
+              let x1 = -Infinity;
+              let y0 = Infinity;
+              let y1 = -Infinity;
+              for (const id of pins) {
+                const pin = ST[id];
+                x0 = Math.min(x0, pin.x);
+                x1 = Math.max(x1, pin.x);
+                y0 = Math.min(y0, pin.y);
+                y1 = Math.max(y1, pin.y);
+              }
+              const pinK = clampK(Math.max((x1 - x0) / size.w, (y1 - y0) / size.h, 0.2) * 1.8);
+              flyTo((x0 + x1) / 2, (y0 + y1) / 2, pinK);
+            }}
+          >
+            📌 ピン{pins.length}
+          </button>
+        )}
       </div>
 
       {/* 凡例 */}
