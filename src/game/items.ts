@@ -17,9 +17,13 @@ export type ItemId =
   | "pan"
   | "energy"
   | "milk"
-  | "coffee";
+  | "coffee"
+  | "green"
+  | "express"
+  | "randomwarp"
+  | "swapcard";
 
-export type ItemKind = "warp" | "ride" | "attack" | "heal" | "figure" | "gain" | "boost";
+export type ItemKind = "warp" | "ride" | "attack" | "heal" | "figure" | "gain" | "boost" | "dice";
 
 export interface ItemDef {
   id: ItemId;
@@ -52,9 +56,17 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   // ゲスト「山田コノミ」からもらえる瓶入り牛乳(店では売っていない)
   milk: { id: "milk", name: "牛乳瓶", price: 800, kind: "heal", power: 20, desc: "使用すると体力+20(山田コノミからもらえる)" },
   coffee: { id: "coffee", name: "ホットコーヒー", price: 700, kind: "heal", power: 25, desc: "使用すると体力+25(冬の山田コノミからもらえる)" },
+  green: { id: "green", name: "グリーン車乗車券", price: 12000, kind: "dice", power: 2, desc: "このターンのサイコロが2個になる(2個の合計だけ進める)" },
+  express: { id: "express", name: "急行鉄道乗車券", price: 20000, kind: "dice", power: 3, desc: "このターンのサイコロが3個になる(3個の合計だけ進める)" },
+  randomwarp: { id: "randomwarp", name: "ワープカード", price: 15000, kind: "warp", desc: "全国の駅からランダムに選ばれた駅へワープする" },
+  swapcard: { id: "swapcard", name: "交換カード", price: 40000, kind: "attack", desc: "指定した相手と、現在地と所有駅をすべて入れ替える" },
 };
 
 export const CARD_IDS: ItemId[] = [
+  "green",
+  "express",
+  "randomwarp",
+  "swapcard",
   "tsukin",
   "shinkansen",
   "taxi",
