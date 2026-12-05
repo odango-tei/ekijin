@@ -13,6 +13,7 @@ export type GuestEffect =
   | { kind: "boost"; power: number; turns: number } // 数ターンの間サイコロ+n
   | { kind: "dice"; power: number } // 次のサイコロの個数
   | { kind: "paintNear"; count: number } // 近くの駅をcount駅もらう
+  | { kind: "paintRandom"; count: number } // 全国からランダムに駅をcount駅もらう
   | { kind: "warpNear"; target: "item" | "tourism" } // 最寄りの駅へ連れて行ってもらい、その駅を獲得
   | { kind: "warpRandom" } // ランダムな駅まで散歩
   | { kind: "buyFor"; id: ItemId; price: number } // 定価より安く売ってもらう
@@ -105,7 +106,7 @@ export const GUESTS: Guest[] = [
     image: avatar("🤖", "#d0c8e8"),
     options: [
       { label: "アップデートしてもらう", sub: "次に振るサイコロが3個になる", effect: { kind: "dice", power: 3 } },
-      { label: "現金を印刷してもらう", sub: "5,000〜20,000円", effect: { kind: "money", min: 5000, max: 20000 } },
+      { label: "遠くの駅をスキャンしてもらう", sub: "ランダムな駅1つを獲得", effect: { kind: "paintRandom", count: 1 } },
       STAMINA_OPT("充電してもらう", 15, 25),
     ],
   },
