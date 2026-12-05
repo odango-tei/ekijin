@@ -112,7 +112,7 @@ function PlayerCard({ game, p }: { game: Game; p: Player }) {
             <span className="ml-1 text-xs font-normal text-slate-500">{p.colorName}</span>
             {p.slow && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-700">移動力低下</span>}
             {p.skip && <span className="ml-1 rounded bg-rose-100 px-1 text-[10px] font-bold text-rose-700">休養</span>}
-            {p.boost > 0 && <span className="ml-1 rounded bg-lime-100 px-1 text-[10px] font-bold text-lime-700">エナジー+2 残り{p.boost}T</span>}
+            {p.boost > 0 && <span className="ml-1 rounded bg-lime-100 px-1 text-[10px] font-bold text-lime-700">移動+{p.boostPow ?? 2} 残り{p.boost}T</span>}
             {p.oki !== undefined && <span className="ml-1 rounded bg-cyan-100 px-1 text-[10px] font-bold text-cyan-700">沖縄旅行 残り{p.oki}T</span>}
             {(p.guard ?? 0) > 0 && <span className="ml-1 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-700">守神 残り{p.guard}T</span>}
           </div>

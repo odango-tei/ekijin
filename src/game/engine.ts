@@ -102,7 +102,8 @@ export interface Player {
   remote?: boolean; // オンライン対戦で別端末から操作する人
   slow: boolean;
   skip: boolean;
-  boost: number; // エナジードリンク: 残りターン数(サイコロ+2)
+  boost: number; // エナジードリンクなど: 残りターン数(サイコロ+n)
+  boostPow?: number; // サイコロに足す数(未指定は+2)
   ride: boolean; // 新幹線乗車券使用中: このターンは新幹線(有料路線)に乗れる
   diceCount?: number; // グリーン車/急行券: このターンのサイコロの個数
   oki?: number; // 沖縄旅行券: 沖縄に滞在している残りターン数
@@ -638,7 +639,7 @@ export class Game {
     await this.say(`${p.name}(${p.colorName})の手番`, 800);
     if (p.skip) {
       p.skip = false;
-      p.stamina = 40;
+      p.stamina = Math.max(p.stamina, 40);
       await this.say(`${p.name}は体力が尽きたため休養した。体力が40まで回復した。`, 1500);
       return;
     }
@@ -684,8 +685,9 @@ export class Game {
       notes.push("移動力低下で半分");
     }
     if (p.boost > 0) {
-      total += 2;
-      notes.push("エナジードリンクで+2");
+      const add = p.boostPow ?? 2;
+      total += add;
+      notes.push(`移動力アップで+${add}`);
     }
     const here = ST[p.pos];
     if (this.stationWeather(p.pos) >= 3 && !here.underground && total > 6) {
@@ -1101,23 +1103,123 @@ export class Game {
         });
     const opt = opts[pickIdx] ?? opts[0];
     const eff = opt.effect;
-    if (eff.kind === "money") {
-      const m = Math.round(rint(eff.min, eff.max) / 100) * 100;
-      p.money += m;
-      await this.say(`${g.name}から${yen(m)}をもらった！`, 1800);
-    } else if (eff.kind === "stamina") {
-      const d = rint(eff.min, eff.max);
-      this.changeStamina(p, d);
-      await this.say(`${g.name}「${opt.label}」……${nm}は体力+${d}。`, 1800);
-    } else if (eff.kind === "item") {
-      if (this.giveItem(p, eff.id)) await this.say(`${g.name}から${ITEMS[eff.id].name}をもらった！`, 1800);
-      else await this.say(`${g.name}から${ITEMS[eff.id].name}をもらったが、所持品がいっぱいだった。`, 1800);
-    } else if (eff.kind === "card") {
-      const id = pick(CARD_IDS.filter((c) => c !== "airport"));
-      if (this.giveItem(p, id)) await this.say(`${g.name}から${ITEMS[id].name}をもらった！`, 1800);
-      else await this.say(`${g.name}からカードをもらったが、所持品がいっぱいだった。`, 1800);
-    } else {
-      await this.say(`${g.name}は満足そうに去っていった。`, 1500);
+    switch (eff.kind) {
+      case "money": {
+        const m = Math.round(rint(eff.min, eff.max) / 100) * 100;
+        p.money += m;
+        await this.say(`${g.name}から${yen(m)}をもらった！`, 1800);
+        break;
+      }
+      case "stamina": {
+        const d = rint(eff.min, eff.max);
+        this.changeStamina(p, d);
+        await this.say(`${g.name}「${opt.label}」……${nm}は体力+${d}。`, 1800);
+        break;
+      }
+      case "item": {
+        if (this.giveItem(p, eff.id)) await this.say(`${g.name}から${ITEMS[eff.id].name}をもらった！`, 1800);
+        else await this.say(`${g.name}から${ITEMS[eff.id].name}をもらったが、所持品がいっぱいだった。`, 1800);
+        break;
+      }
+      case "card": {
+        const id = pick(CARD_IDS.filter((c) => c !== "airport"));
+        if (this.giveItem(p, id)) await this.say(`${g.name}から${ITEMS[id].name}をもらった！`, 1800);
+        else await this.say(`${g.name}からカードをもらったが、所持品がいっぱいだった。`, 1800);
+        break;
+      }
+      case "boost": {
+        p.boost = eff.turns;
+        p.boostPow = eff.power;
+        await this.say(
+          `${g.name}「${opt.label}」……${nm}は${eff.turns}ターンの間、サイコロ+${eff.power}になった！`,
+          1900,
+        );
+        break;
+      }
+      case "dice": {
+        p.diceCount = eff.power;
+        await this.say(`${g.name}「${opt.label}」……次に振るサイコロは${eff.power}個になった！`, 1900);
+        break;
+      }
+      case "paintNear": {
+        const cands = ST.filter((s2) => this.s.owner[s2.id] !== p.id && s2.id !== p.pos && kmBetween(p.pos, s2.id) <= 15)
+          .sort((a, b) => kmBetween(p.pos, a.id) - kmBetween(p.pos, b.id))
+          .slice(0, eff.count);
+        if (!cands.length) {
+          await this.say(`${g.name}「近くに空いてる駅がないね」……何ももらえなかった。`, 1700);
+          break;
+        }
+        for (const s2 of cands) this.paint(p, s2.id);
+        await this.say(
+          `${g.name}と${opt.label}……${cands.map((x) => ST[x.id].name).join("・")}を獲得した！`,
+          1900,
+        );
+        this.focus(cands[0].id);
+        this.emit();
+        break;
+      }
+      case "warpNear": {
+        let dest = -1;
+        let best = Infinity;
+        for (const s2 of ST) {
+          if (s2.type !== eff.target || s2.id === p.pos) continue;
+          const d = kmBetween(p.pos, s2.id);
+          if (d < best) {
+            best = d;
+            dest = s2.id;
+          }
+        }
+        if (dest < 0) {
+          await this.say(`${g.name}「いい場所、見つからなかったよ」`, 1600);
+          break;
+        }
+        p.prev = -1;
+        p.pos = dest;
+        p.arrLine = this.defaultLine(dest);
+        this.paint(p, dest);
+        this.focus(dest);
+        this.emit();
+        await this.sleep(500);
+        await this.say(`${g.name}に連れられて${ST[dest].name}へやってきた！`, 1700);
+        await this.arrive(p);
+        break;
+      }
+      case "warpRandom": {
+        let dest = p.pos;
+        while (dest === p.pos) dest = Math.floor(Math.random() * ST.length);
+        p.prev = -1;
+        p.pos = dest;
+        p.arrLine = this.defaultLine(dest);
+        this.paint(p, dest);
+        this.focus(dest);
+        this.emit();
+        await this.say(`${g.name}を追いかけていたら……${ST[dest].name}まで来てしまった！`, 1900);
+        await this.showSign(p, false);
+        break;
+      }
+      case "buyFor": {
+        if (p.money < eff.price) {
+          await this.say(`${g.name}「${yen(eff.price)}だよ」……${nm}はお金が足りず買えなかった。`, 1700);
+        } else if (p.items.length >= MAX_ITEMS) {
+          await this.say(`${g.name}「持ち物がいっぱいだね」……買えなかった。`, 1700);
+        } else {
+          p.money -= eff.price;
+          this.giveItem(p, eff.id);
+          await this.say(`${g.name}から${ITEMS[eff.id].name}を${yen(eff.price)}で買った！(定価${yen(ITEMS[eff.id].price)})`, 1900);
+        }
+        break;
+      }
+      case "rest": {
+        this.changeStamina(p, eff.stamina);
+        p.skip = true;
+        await this.say(
+          `${g.name}と日向ぼっこして体力+${eff.stamina}。そのまま眠ってしまい、次の手番は休み。`,
+          1900,
+        );
+        break;
+      }
+      default:
+        await this.say(`${g.name}は満足そうに去っていった。`, 1500);
     }
   }
 
@@ -1306,6 +1408,7 @@ export class Game {
       case "boost":
         this.consume(p, id);
         p.boost = 3;
+        p.boostPow = 2;
         await this.say(`${nm}は${def.name}を飲んだ。3ターンの間サイコロ+2！`);
         return "used";
       case "guard":
