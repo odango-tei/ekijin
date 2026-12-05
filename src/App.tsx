@@ -3,6 +3,8 @@ import MapView from "./components/MapView";
 import { MapOverlay } from "./components/Overlays";
 import { ActionPanel, HeaderBar, LogPanel, PlayerCards, ShopModal, WeatherPanel } from "./components/Panels";
 import Setup from "./components/Setup";
+import { OnlineLobby, type OnlineSession } from "./components/Online";
+import { getRoom, updateRoom } from "./net/online";
 import { Game, yen, type GameConfig } from "./game/engine";
 
 function Result({ game, onClose, onAgain }: { game: Game; onClose: () => void; onAgain: () => void }) {
@@ -57,26 +59,70 @@ export default function App() {
   const [game, setGame] = useState<Game | null>(null);
   const [v, setV] = useState(0);
   const [hideResult, setHideResult] = useState(false);
+  const [onlineOpen, setOnlineOpen] = useState(false);
+  const [session, setSession] = useState<OnlineSession | null>(null);
 
   useEffect(() => {
     return () => game?.destroy();
   }, [game]);
 
-  const start = (cfg: GameConfig) => {
-    const g = new Game(cfg);
+  const attach = (g: Game, s: OnlineSession | null) => {
     g.onChange = () => setV((x) => x + 1);
     setHideResult(false);
+    setSession(s);
     setGame(g);
-    void g.run();
+    // オンラインの参加者はホストの盤面を受け取るだけなので自分では進めない
+    if (!s || s.host) void g.run();
   };
+
+  const start = (cfg: GameConfig) => attach(new Game(cfg), null);
+
+  // 参加者: ホストが公開している盤面を定期的に受け取る
+  useEffect(() => {
+    if (!game || !session || session.host) return;
+    const iv = setInterval(async () => {
+      try {
+        const room = await getRoom(session.code);
+        if (room?.snapshot) game.applySnapshot(room.snapshot as Record<string, unknown>);
+        if (room?.status === "ended" && game.s.phase === "playing") {
+          game.applySnapshot({ ...(room.snapshot as Record<string, unknown>), phase: "ended" });
+        }
+      } catch {
+        /* 通信エラーは無視して次の周期で再試行 */
+      }
+    }, 1200);
+    return () => clearInterval(iv);
+  }, [game, session]);
+
+  // ホスト: 終了したらルームの状態も終了にする
+  useEffect(() => {
+    if (!game || !session?.host || game.s.phase !== "ended") return;
+    void updateRoom(session.code, { status: "ended" }).catch(() => {});
+  }, [game, session, v]);
 
   const exit = () => {
     if (game && game.s.phase === "playing" && !window.confirm("ゲームを終了して設定画面に戻りますか。")) return;
+    if (session?.host) void updateRoom(session.code, { status: "ended" }).catch(() => {});
     game?.destroy();
+    setSession(null);
     setGame(null);
   };
 
-  if (!game) return <Setup onStart={start} />;
+  if (!game)
+    return (
+      <>
+        <Setup onStart={start} onOnline={() => setOnlineOpen(true)} />
+        {onlineOpen && (
+          <OnlineLobby
+            onCancel={() => setOnlineOpen(false)}
+            onGame={(g, info) => {
+              setOnlineOpen(false);
+              attach(g, info);
+            }}
+          />
+        )}
+      </>
+    );
 
   const s = game.s;
   return (
