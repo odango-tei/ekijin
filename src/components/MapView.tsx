@@ -575,18 +575,6 @@ export default function MapView({ game, v, children }: Props) {
         <button
           className="rounded-lg bg-white/90 px-2 py-2 text-xs font-bold shadow hover:bg-white"
           onClick={() => {
-            // soloでは「あなた」の現在地へ(hotseatは手番の人)。ズームアウトしすぎていたら寄る
-            const p = game.cfg.mode === "online" ? s.players[game.mySeat] : game.cfg.mode === "solo" ? s.players[0] : s.players[s.current];
-            const st = ST[p.pos];
-            const cur = viewRef.current;
-            flyTo(st.x, st.y, Math.min(cur.k, 0.6));
-          }}
-        >
-          現在地
-        </button>
-        <button
-          className="rounded-lg bg-white/90 px-2 py-2 text-xs font-bold shadow hover:bg-white"
-          onClick={() => {
             // 全体表示。ズームアウト中は主要駅のみ描画するので軽い
             flyTo(WORLD.w * 0.5, WORLD.h * 0.5, Math.max(WORLD.w / size.w, WORLD.h / size.h) * 1.02);
           }}
