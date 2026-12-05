@@ -106,6 +106,7 @@ export interface Player {
   boostPow?: number; // サイコロに足す数(未指定は+2)
   ride: boolean; // 新幹線乗車券使用中: このターンは新幹線(有料路線)に乗れる
   diceCount?: number; // グリーン車/急行券: このターンのサイコロの個数
+  diceForce?: number; // 次に振るサイコロの目(占い師など)
   oki?: number; // 沖縄旅行券: 沖縄に滞在している残りターン数
   okiBack?: number; // 沖縄旅行から戻る駅
   guard?: number; // 守神カード: 自陣を塗り返されない残りターン数
@@ -668,12 +669,15 @@ export class Game {
     const s = this.s;
     const n = Math.max(1, Math.min(3, p.diceCount ?? 1)); // グリーン車=2個 / 急行=3個
     p.diceCount = undefined;
+    const force = p.diceForce;
+    p.diceForce = undefined;
+    const rollOne = () => force ?? rint(1, 6);
     for (let k = 0; k < 8; k++) {
-      s.dice = { values: Array.from({ length: n }, () => rint(1, 6)), rolling: true };
+      s.dice = { values: Array.from({ length: n }, () => rollOne()), rolling: true };
       this.emit();
       await this.sleep(70);
     }
-    const values = Array.from({ length: n }, () => rint(1, 6));
+    const values = Array.from({ length: n }, () => rollOne());
     let total = values.reduce((a, b) => a + b, 0);
     s.dice = { values, rolling: false };
     this.emit();
@@ -1156,6 +1160,40 @@ export class Game {
         );
         this.focus(cands[0].id);
         this.emit();
+        break;
+      }
+      case "sell": {
+        const best = p.items
+          .map((id, i) => ({ id, i }))
+          .filter((x) => ITEMS[x.id].price > 0)
+          .sort((a, b) => ITEMS[b.id].price - ITEMS[a.id].price)[0];
+        if (!best) {
+          await this.say(`${g.name}「買い取れる物がないねえ」`, 1600);
+          break;
+        }
+        const price = ITEMS[best.id].price;
+        p.items.splice(best.i, 1);
+        p.money += price;
+        await this.say(`${g.name}に${ITEMS[best.id].name}を${yen(price)}で買い取ってもらった！`, 1900);
+        break;
+      }
+      case "fixedDice": {
+        p.diceForce = eff.value;
+        await this.say(`${g.name}「今日はいい日だよ」……次に振るサイコロの目は${eff.value}になった！`, 1900);
+        break;
+      }
+      case "lottery": {
+        if (p.money < eff.cost) {
+          await this.say(`${g.name}「${yen(eff.cost)}いるよ」……${nm}は買えなかった。`, 1600);
+          break;
+        }
+        p.money -= eff.cost;
+        if (Math.random() < eff.chance) {
+          p.money += eff.prize;
+          await this.say(`${g.name}「おめでとう！」……宝くじが当たって${yen(eff.prize)}を手にした！`, 2000);
+        } else {
+          await this.say(`${g.name}「残念だったねえ」……宝くじははずれた。`, 1600);
+        }
         break;
       }
       case "paintRandom": {

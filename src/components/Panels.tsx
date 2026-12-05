@@ -115,6 +115,7 @@ function PlayerCard({ game, p }: { game: Game; p: Player }) {
             {p.boost > 0 && <span className="ml-1 rounded bg-lime-100 px-1 text-[10px] font-bold text-lime-700">移動+{p.boostPow ?? 2} 残り{p.boost}T</span>}
             {p.oki !== undefined && <span className="ml-1 rounded bg-cyan-100 px-1 text-[10px] font-bold text-cyan-700">沖縄旅行 残り{p.oki}T</span>}
             {(p.guard ?? 0) > 0 && <span className="ml-1 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-700">守神 残り{p.guard}T</span>}
+            {p.diceForce !== undefined && <span className="ml-1 rounded bg-fuchsia-100 px-1 text-[10px] font-bold text-fuchsia-700">次の目{p.diceForce}</span>}
           </div>
           <div className="text-[11px] text-slate-500">現在地: {ST[p.pos].name}</div>
         </div>
