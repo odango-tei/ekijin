@@ -103,6 +103,7 @@ export interface Player {
   skip: boolean;
   boost: number; // エナジードリンク: 残りターン数(サイコロ+2)
   ride: boolean; // 新幹線乗車券使用中: このターンは新幹線(有料路線)に乗れる
+  diceCount?: number; // グリーン車/急行券: このターンのサイコロの個数
 }
 
 export interface Suspension {
@@ -651,7 +652,8 @@ export class Game {
 
   async rollAndMove(p: Player) {
     const s = this.s;
-    const n = 1;
+    const n = Math.max(1, Math.min(3, p.diceCount ?? 1)); // グリーン車=2個 / 急行=3個
+    p.diceCount = undefined;
     for (let k = 0; k < 8; k++) {
       s.dice = { values: Array.from({ length: n }, () => rint(1, 6)), rolling: true };
       this.emit();
@@ -1160,7 +1162,7 @@ export class Game {
 
   cpuBuy(p: Player, stock: ItemId[]): ItemId | null {
     if (p.items.length >= MAX_ITEMS) return null;
-    const prio: ItemId[] = ["raiokoshi", "onigiri", "pan", "energy", "shinkansen", "zouzei", "okane", "rukei", "tsukin", "social", "taxi", "supertaxi", "airport", "fig1", "fig2", "fig3"];
+    const prio: ItemId[] = ["raiokoshi", "onigiri", "pan", "energy", "shinkansen", "swapcard", "express", "green", "zouzei", "okane", "rukei", "tsukin", "social", "randomwarp", "taxi", "supertaxi", "airport", "fig1", "fig2", "fig3"];
     for (const id of prio) {
       if (!stock.includes(id)) continue;
       const def = ITEMS[id];
@@ -1233,6 +1235,11 @@ export class Game {
         this.changeStamina(p, def.power ?? 10);
         await this.say(`${nm}は${def.name}を食べた。体力+${def.power ?? 10}。`);
         return "used";
+      case "dice":
+        this.consume(p, id);
+        p.diceCount = def.power ?? 2;
+        await this.say(`${nm}は${def.name}を使った。このターンのサイコロは${p.diceCount}個！`, 1600);
+        return "used";
       case "boost":
         this.consume(p, id);
         p.boost = 3;
@@ -1258,6 +1265,22 @@ export class Game {
         return "used";
       }
       case "warp": {
+        // ワープカードは行き先を選ばず、ランダムな駅へ飛ぶ
+        if (id === "randomwarp") {
+          this.consume(p, id);
+          let dest = p.pos;
+          while (dest === p.pos) dest = Math.floor(Math.random() * ST.length);
+          await this.say(`${nm}は${def.name}を使った！ 行き先は……${ST[dest].name}だ！`, 1600);
+          p.prev = -1;
+          p.pos = dest;
+          p.arrLine = this.defaultLine(dest);
+          this.paint(p, dest);
+          this.focus(dest);
+          this.emit();
+          await this.sleep(500);
+          await this.arrive(p);
+          return "end";
+        }
         const targets = this.warpTargets(p, id);
         if (!targets.length) {
           await this.say("移動できる駅が範囲内にない。", 1200);
@@ -1293,6 +1316,30 @@ export class Game {
   async attackItem(p: Player, id: ItemId): Promise<"none" | "used"> {
     const def = ITEMS[id];
     const nm = p.name;
+    if (id === "swapcard") {
+      // 交換カード: 相手と現在地・所有駅をまるごと入れ替える
+      let target: number | null;
+      if (p.cpu) target = this.cpuTarget(p, id);
+      else target = await this.choosePlayer(p, `${def.name}の対象を選択`);
+      if (target === null) return "none";
+      const t = this.s.players[target];
+      this.consume(p, id);
+      for (let i = 0; i < this.s.owner.length; i++) {
+        if (this.s.owner[i] === p.id) this.s.owner[i] = t.id;
+        else if (this.s.owner[i] === t.id) this.s.owner[i] = p.id;
+      }
+      const myPos = p.pos;
+      p.pos = t.pos;
+      t.pos = myPos;
+      p.prev = -1;
+      t.prev = -1;
+      p.arrLine = this.defaultLine(p.pos);
+      t.arrLine = this.defaultLine(t.pos);
+      this.focus(p.pos);
+      this.emit();
+      await this.say(`${nm}は${def.name}を使った！ ${t.name}と現在地と所有駅をすべて入れ替えた！`, 2400);
+      return "used";
+    }
     if (id === "rukei" || id === "okane") {
       let target: number | null;
       if (p.cpu) target = this.cpuTarget(p, id);
@@ -1378,6 +1425,13 @@ export class Game {
       const lead = [...others].sort((a, b) => this.count(b.id) - this.count(a.id))[0];
       if (this.count(lead.id) >= mine) return { type: "item", id: "rukei" };
     }
+    if (has("swapcard") && Math.random() < 0.45) {
+      const lead = [...others].sort((a, b) => this.count(b.id) - this.count(a.id))[0];
+      if (this.count(lead.id) > mine) return { type: "item", id: "swapcard" };
+    }
+    if (has("express") && Math.random() < 0.5) return { type: "item", id: "express" };
+    if (has("green") && Math.random() < 0.5) return { type: "item", id: "green" };
+    if (has("randomwarp") && Math.random() < 0.2) return { type: "item", id: "randomwarp" };
     if (has("social") && Math.random() < 0.25) return { type: "item", id: "social" };
     if (has("tsukin") && p.money < 25000 && p.stamina > 45 && this.warpTargets(p, "tsukin").length) return { type: "item", id: "tsukin" };
     if (has("taxi") && Math.random() < 0.15 && this.warpTargets(p, "taxi").length) return { type: "item", id: "taxi" };
