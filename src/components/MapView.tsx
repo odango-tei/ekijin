@@ -408,19 +408,35 @@ export default function MapView({ game, v, children }: Props) {
       }),
     );
 
-    // 駅と名前: 描くのは「今誰かがいる駅」と「移動中に選べる駅」だけ(描画を軽くする)
+    // 駅と名前
+    // 遠くから見ている時は「いる駅・移動で行ける駅」だけにして軽くし、
+    // 近くまで寄った時はその範囲の駅をきちんと表示する
     const occupied = new Set<string>();
     const playerPos = new Set(s.players.map((p) => p.pos));
-    const order = ST.filter(
-      (st) => inView(st.x, st.y) && (cand.has(st.id) || playerPos.has(st.id) || st.id === selected),
-    );
+    const mustShow = (id: number) => cand.has(id) || playerPos.has(id) || id === selected;
+    const closeUp = k <= 0.9; // 画面に収まる範囲が狭いとき(寄っているとき)
+    const MAX_ST = 260; // 一度に描く駅の上限(超えた分は後回し)
+    const inViewSt = ST.filter((st) => inView(st.x, st.y));
+    const must = inViewSt.filter((st) => mustShow(st.id));
+    let order = must;
+    if (closeUp) {
+      const rest = inViewSt
+        .filter((st) => !mustShow(st.id))
+        .map((st) => ({ st, d: Math.hypot(st.x - view.cx, st.y - view.cy) }))
+        .sort((a, b) => a.d - b.d)
+        .map((x) => x.st);
+      order = [...must, ...rest.slice(0, Math.max(0, MAX_ST - must.length))];
+    }
+    // 名前は寄っている時だけ、重ならないように間引いて出す
     const labelSet = new Set<number>();
     for (const st of order) {
+      const important = mustShow(st.id);
+      if (!important && k > 0.5) continue;
       const bx = Math.floor(st.x / (58 * k));
       const by = Math.floor(st.y / (15 * k));
       const wide = st.name.length >= 5 ? 1 : 0;
       const keys = [`${bx},${by}`, ...(wide ? [`${bx + 1},${by}`] : [])];
-      if (keys.some((kk) => occupied.has(kk))) continue;
+      if (!important && keys.some((kk) => occupied.has(kk))) continue;
       keys.forEach((kk) => occupied.add(kk));
       labelSet.add(st.id);
     }
