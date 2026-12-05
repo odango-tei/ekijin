@@ -250,6 +250,28 @@ export default function MapView({ game, v, children }: Props) {
     setSelected(id);
   };
 
+  // 駅の点は「いる駅・移動で行ける駅」だけ描くので、何もない所をタップしたら一番近い駅を選ぶ
+  const onMapClick = (ev: React.MouseEvent) => {
+    if (movedRef.current) return;
+    const rect = boxRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const cur = viewRef.current;
+    const wx = cur.cx + (ev.clientX - rect.left - rect.width / 2) * cur.k;
+    const wy = cur.cy + (ev.clientY - rect.top - rect.height / 2) * cur.k;
+    const lim = 22 * cur.k;
+    let best = -1;
+    let bd = Infinity;
+    for (const st of ST) {
+      if (!inView(st.x, st.y)) continue;
+      const d = Math.hypot(st.x - wx, st.y - wy);
+      if (d < bd) {
+        bd = d;
+        best = st.id;
+      }
+    }
+    if (best >= 0 && bd <= lim) onStationClick(best);
+  };
+
   const weatherKey = s.weather.join("");
   const land = useMemo(() => {
     const w = weatherKey.split("").map(Number);
@@ -386,34 +408,19 @@ export default function MapView({ game, v, children }: Props) {
       }),
     );
 
-    // 駅と名前
+    // 駅と名前: 描くのは「今誰かがいる駅」と「移動中に選べる駅」だけ(描画を軽くする)
     const occupied = new Set<string>();
     const playerPos = new Set(s.players.map((p) => p.pos));
-    // ズームアウトして全体が見える状態では、主要駅(乗換駅)だけに絞って描画を軽くする
-    const minHub = k > 1.2 ? 2 : 1; // 引いた状態では乗換駅(2路線以上)のみ
-    const order = ST.filter((st) => {
-      if (!inView(st.x, st.y)) return false;
-      if (cand.has(st.id) || playerPos.has(st.id)) return true;
-      const hub = st.lines.filter((l) => !LN[l].transfer).length;
-      if (hub < minHub) return false;
-      // 中間ズームでは空港駅・観光駅も残す
-      return true;
-    }).sort((a, b) => {
-      const pa = (cand.has(a.id) ? 100 : 0) + (playerPos.has(a.id) ? 90 : 0) + a.lines.filter((l) => !LN[l].transfer).length * 5 + (a.type === "tourism" ? 2 : 0);
-      const pb = (cand.has(b.id) ? 100 : 0) + (playerPos.has(b.id) ? 90 : 0) + b.lines.filter((l) => !LN[l].transfer).length * 5 + (b.type === "tourism" ? 2 : 0);
-      return pb - pa || a.id - b.id;
-    });
+    const order = ST.filter(
+      (st) => inView(st.x, st.y) && (cand.has(st.id) || playerPos.has(st.id) || st.id === selected),
+    );
     const labelSet = new Set<number>();
     for (const st of order) {
-      const must = cand.has(st.id) || playerPos.has(st.id);
-      const hubs = st.lines.filter((l) => !LN[l].transfer).length;
-      if (!must && k > 1.6 && hubs < 3) continue;
-      if (!must && k > 2.4 && hubs < 4) continue;
       const bx = Math.floor(st.x / (58 * k));
       const by = Math.floor(st.y / (15 * k));
       const wide = st.name.length >= 5 ? 1 : 0;
       const keys = [`${bx},${by}`, ...(wide ? [`${bx + 1},${by}`] : [])];
-      if (!must && keys.some((kk) => occupied.has(kk))) continue;
+      if (keys.some((kk) => occupied.has(kk))) continue;
       keys.forEach((kk) => occupied.add(kk));
       labelSet.add(st.id);
     }
@@ -446,14 +453,22 @@ export default function MapView({ game, v, children }: Props) {
               {st.name}
             </text>
           )}
-          <circle r={11} fill="transparent" style={{ cursor: "pointer" }} onClick={() => onStationClick(st.id)} />
+          <circle
+            r={11}
+            fill="transparent"
+            style={{ cursor: "pointer" }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onStationClick(st.id);
+            }}
+          />
         </g>
       );
     });
 
     return { prefLabels, suspMarks, stations };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ownerSig, posKey, k, candKey, viewKey]);
+  }, [ownerSig, posKey, k, candKey, viewKey, selected]);
 
   // プレイヤー駒
   const tokens = (() => {
@@ -487,7 +502,11 @@ export default function MapView({ game, v, children }: Props) {
 
   return (
     <div ref={boxRef} className="relative h-full w-full select-none overflow-hidden bg-sky-200" style={{ touchAction: "none" }}>
-      <svg width={size.w} height={size.h} viewBox={`${view.cx - vbW / 2} ${view.cy - vbH / 2} ${vbW} ${vbH}`} onPointerDown={onPointerDown} className="block" style={{ cursor: "grab" }}>
+      <svg
+        width={size.w}
+        height={size.h}
+        onClick={onMapClick}
+        viewBox={`${view.cx - vbW / 2} ${view.cy - vbH / 2} ${vbW} ${vbH}`} onPointerDown={onPointerDown} className="block" style={{ cursor: "grab" }}>
         <defs>
           {land.clipDefs}
           <pattern id="rain2" width="46" height="62" patternUnits="userSpaceOnUse" patternTransform="rotate(14)">
